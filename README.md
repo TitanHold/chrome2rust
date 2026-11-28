@@ -4,7 +4,7 @@ Part of the **GUAP** Ecosystem (`guap.ca`) • [**Project Hub & Web Documentatio
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![CI](https://github.com/adpaolucci/chrome2rust/actions/workflows/ci.yml/badge.svg)](https://github.com/adpaolucci/chrome2rust/actions/workflows/ci.yml)
-[![Rust: 2024](https://img.shields.io/badge/Rust-2024%20(1.88%2B)-orange.svg)](Cargo.toml)
+[![Rust: 2024](https://img.shields.io/badge/Rust-2024%20(1.89%2B)-orange.svg)](Cargo.toml)
 [![Forensics: Read-Only](https://img.shields.io/badge/Forensics-Read--Only%20Snapshots-success.svg)](crates/chrome2rust-forensics)
 [![Architecture: 8 Crates](https://img.shields.io/badge/Workspace-8%20Crates-emerald.svg)](Cargo.toml)
 [![GUI: WinSafe Win32 + Iced 0.14](https://img.shields.io/badge/GUI-WinSafe%20Win32%20%2B%20Iced%200.14-cyan.svg)](crates/chrome2rust-win32)
@@ -20,7 +20,7 @@ Ready-to-submit **WinGet** & **Homebrew** manifests live in [`packaging/`](packa
 
 ## Architectural Comparison: `chrome2rust` vs. Legacy Forensic Tools
 
-| Capability / Metric | `chrome2rust` (Pure Rust 1.88+) | Legacy Desktop Cache Viewers | `Hindsight` (Python / Obsidian) |
+| Capability / Metric | `chrome2rust` (Pure Rust 1.89+) | Legacy Desktop Cache Viewers | `Hindsight` (Python / Obsidian) |
 | :--- | :--- | :--- | :--- |
 | **Cache Backends** | **Simple Cache (`*_0`/`*_1`) + Blockfile (`data_0..3`, `f_xxxxxx`)** | Partial Blockfile / legacy Simple | Simple Cache & Blockfile |
 | **Transparent Decompression** | **Pure-Rust `gzip`, `deflate`, `br` (Brotli), `zstd` (Zstandard)** | External/OS decompression | Python `brotli`/`zstandard` dependencies |
@@ -70,7 +70,7 @@ Self-contained native executables with **zero external runtime dependencies** ar
 
 ```text
 chrome2rust/
-├── Cargo.toml                         # Workspace root manifest (8 modular crates, MSRV 1.88, Apache-2.0)
+├── Cargo.toml                         # Workspace root manifest (8 modular crates, MSRV 1.89, Apache-2.0)
 ├── deny.toml                          # cargo-deny v2 supply-chain & license audit policy
 ├── mcp.json                           # Standard MCP server client configuration
 ├── packaging/                         # WinGet & Homebrew package manager manifests
@@ -112,7 +112,7 @@ Automatically locates installed profiles across **Google Chrome**, **Chromium**,
 ## Quick Start & Compilation
 
 ### Prerequisites
-- [Rust toolchain](https://rustup.rs/) (1.88 or newer / edition 2024).
+- [Rust toolchain](https://rustup.rs/) (1.89 or newer / edition 2024).
 - On Linux desktop builds of `chrome2rust-iced`: standard fontconfig/X11/Wayland/OpenGL development packages (`libssl-dev`, `libfontconfig1-dev`, `libgtk-3-dev`, `libx11-dev`, `libgl1-mesa-dev`, `libwayland-dev`, `libxkbcommon-dev`).
 
 ### Build Release Binaries
@@ -233,12 +233,18 @@ chrome2rust carve video "/path/to/sample_fmp4.mp4" -f json
 
 ## Model Context Protocol (MCP) for AI Agents
 
-`chrome2rust` includes a built-in [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) JSON-RPC 2.0 server (`chrome2rust mcp` or the standalone `chrome2rust-mcp` binary) exposing **29 read-only forensic tools** (`8` core Chromium tools + `21` multi-browser, search-query, and media-carving `TableProvider`s). All diagnostic logs stream to `stderr` so `stdout` carries clean JSON-RPC envelopes.
+`chrome2rust` includes a built-in [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) JSON-RPC 2.0 server (`chrome2rust mcp` or the standalone `chrome2rust-mcp` binary) exposing **29 forensic tools (`27` read-only + `2` mutating/disk-writing)** (`8` core Chromium tools + `21` multi-browser, search-query, and media-carving `TableProvider`s). All diagnostic logs stream to `stderr` so `stdout` carries clean JSON-RPC envelopes.
 
-Core Chromium tools:
-- **`chrome2rust_profiles`**, **`chrome2rust_sniff`**, **`chrome2rust_cache_list`**, **`chrome2rust_cache_inspect`**, **`chrome2rust_cache_extract`**, **`chrome2rust_analyze`**, **`chrome2rust_report`**, **`chrome2rust_custody`**
+### Policy Modes & `-32003` Safety Gating (`guap-mcp`)
+- **Default (`ReadOnlyOnly`)**: All **27 read-only tools** execute freely. Disk-writing tools (`chrome2rust_cache_extract`, `chrome2rust_report`) and optional disk-writing parameters (`chrome2rust_custody` with `output_manifest`; `chrome2rust_carve_images`/`chrome2rust_carve_video` with `extract_dir`) are **denied with JSON-RPC error `-32003` (`SAFETY REFUSAL`)**.
+- **`--dry-run-only` (`DryRunOnly`)**: Permits `dry_run: true` previews of disk-writing tools while denying all live disk writes (`-32003`). Takes fail-safer precedence over `--allow-mutating`.
+- **`--allow-mutating` (`AllowMutating`)**: Permits disk-writing tools/parameters **only** when the caller explicitly passes `confirm_destructive: true` (otherwise returns `-32003`).
 
-Multi-browser & media carving tools (all `readOnlyHint: true`, `destructiveHint: false`):
+Core Chromium tools (`6` read-only + `2` mutating):
+- **Read-Only (`6`)**: `chrome2rust_profiles`, `chrome2rust_sniff`, `chrome2rust_cache_list`, `chrome2rust_cache_inspect`, `chrome2rust_analyze`, `chrome2rust_custody` *(optional `output_manifest` is policy-gated)*
+- **Mutating / Disk-Writing (`2`, `-32003` gated)**: `chrome2rust_cache_extract`, `chrome2rust_report`
+
+Multi-browser & media carving tools (`21` read-only; all `readOnlyHint: true`, `destructiveHint: false`; optional `extract_dir` on carving tools is policy-gated):
 - **Firefox**: `chrome2rust_fx_cache`, `chrome2rust_fx_history`, `chrome2rust_fx_cookies`, `chrome2rust_fx_bookmarks`, `chrome2rust_fx_downloads`, `chrome2rust_fx_formhistory`, `chrome2rust_fx_addons`, `chrome2rust_fx_sessions`
 - **Opera & Safari**: `chrome2rust_opera_cache`, `chrome2rust_opera_history`, `chrome2rust_safari_cache`, `chrome2rust_safari_history`, `chrome2rust_safari_bookmarks`
 - **Unified & Media**: `chrome2rust_unified_history`, `chrome2rust_unified_downloads`, `chrome2rust_unified_addons`, `chrome2rust_unified_bookmarks`, `chrome2rust_unified_autofill`, `chrome2rust_search_queries`, `chrome2rust_carve_images`, `chrome2rust_carve_video`
@@ -246,7 +252,9 @@ Multi-browser & media carving tools (all `readOnlyHint: true`, `destructiveHint:
 Inspect schemas or start the stdio server:
 ```bash
 chrome2rust mcp --tools
-chrome2rust mcp
+chrome2rust mcp                       # Default: ReadOnlyOnly (-32003 on disk writes)
+chrome2rust mcp --dry-run-only        # Permit dry_run=true previews only
+chrome2rust mcp --allow-mutating      # Permit disk writes with confirm_destructive=true
 ```
 
 Client configuration ([`mcp.json`](mcp.json)):

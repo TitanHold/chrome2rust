@@ -3,14 +3,19 @@
 All notable changes to `chrome2rust` are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+and releases follow **GUAP Policy G10** (`YYYY.MM.DD-<h4 >` Git tags; Cargo SemVer `YYYY.M.D+<h4 >`).
+
+## [Unreleased]
+
+### Added & Changed
+- **Automated Security Scanning, Policy G10 Releases & MCP Policy Hardening**: Added `.github/workflows/codeql.yml` (CodeQL static analysis for Rust and GitHub Actions), enforced `cargo-deny` (`advisories bans licenses sources`), standardized workspace MSRV to Rust `1.89`, aligned `.github/workflows/release.yml` to Policy G10 (`YYYY.MM.DD-<h4 >`) tags with protected `release-approval` environments, and enforced default `ReadOnlyOnly` (`-32003`) / `--dry-run-only` / `--allow-mutating` + `confirm_destructive` policy gates across all 29 MCP tools (`27` read-only + `2` mutating).
 
 ## [0.2.2] - 2026-11-19
 
 ### Changed
 - **Dual-GUI Architecture (`chrome2rust-win32` + `chrome2rust-iced`)**: Replaced immediate-mode `eframe`/`egui` (`chrome2rust-gui`) with two specialized pure-Rust frontends: **`chrome2rust-win32`** (`winsafe 0.0.29`, zero-GPU native Win32 Common Controls v6, Per-Monitor DPI v2 manifest, embedded `app.ico`, COM dialogs) as the Windows default, and **`chrome2rust-iced`** (`iced 0.14` with `wgpu` + `tiny-skia` software rendering fallback and RGBA window icon) for Linux, macOS, and Windows (`chrome2rust gui --iced`).
 - **Apache-2.0 Licensing & Attribution**: Standardized repository license to `Apache-2.0` (`LICENSE`, `NOTICE`, `Cargo.toml`, `smithery.yaml`, `README.md`) matching `robocopy2rust`.
-- **MSRV `1.88`, Supply-Chain Audit & Packaging**: Pinned workspace `rust-version = "1.88"`, added `deny.toml` + `cargo-deny` CI job, Dependabot (`dependabot.yml`), GitHub issue/PR templates, updated GitHub Actions (`checkout@v7`, `upload-artifact@v7`, `download-artifact@v8`, `action-gh-release@v3`), and added ready-to-submit WinGet & Homebrew manifests in `packaging/`.
+- **MSRV `1.89`, Supply-Chain Audit & Packaging**: Pinned workspace `rust-version = "1.89"`, added `deny.toml` + `cargo-deny` CI job, Dependabot (`dependabot.yml`), GitHub issue/PR templates, updated GitHub Actions (`checkout@v7`, `upload-artifact@v7`, `download-artifact@v8`, `action-gh-release@v3`), and added ready-to-submit WinGet & Homebrew manifests in `packaging/`.
 
 ### Fixed
 - **Target Folder Selection & Worker Superseding (`chrome2rust-win32`, `chrome2rust-iced`)**: Removed automatic Frame-0 loading of the default local Chrome `User Data` directory when launching without a `PATH` argument, and implemented monotonically versioned `load_generation` tracking so selecting a target folder always supersedes any in-flight scan.
