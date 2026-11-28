@@ -6,6 +6,7 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+publish = false
 description = "Core browser models, timestamps, path discovery, SQLite safe snapshots, decryption primitives, and structured tracing for chrome2rust"
 
 [dependencies]

@@ -6,6 +6,7 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+publish = false
 description = "Self-contained HTML, JSON, Markdown, and chain-of-custody forensic report generators for chrome2rust"
 
 [dependencies]

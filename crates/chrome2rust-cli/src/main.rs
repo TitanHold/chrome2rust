@@ -221,6 +221,10 @@ pub struct McpArgs {
     /// Permit disk-writing tools (cache_extract, report, custody output_manifest, carve extract_dir) with confirm_destructive=true
     #[arg(long)]
     pub allow_mutating: bool,
+
+    /// Permit dry_run=true previews of disk-writing tools while denying all live disk writes (-32003); overrides --allow-mutating
+    #[arg(long)]
+    pub dry_run_only: bool,
 }
 
 #[derive(Subcommand, Debug)]
@@ -1386,11 +1390,7 @@ fn cmd_mcp(args: McpArgs) -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&tools)?);
         return Ok(());
     }
-    let policy = if args.allow_mutating {
-        chrome2rust_mcp::PolicyMode::AllowMutating
-    } else {
-        chrome2rust_mcp::PolicyMode::ReadOnlyOnly
-    };
+    let policy = chrome2rust_mcp::PolicyMode::from_flags(args.allow_mutating, args.dry_run_only);
     chrome2rust_mcp::run_stdio_server_with_policy(policy).map_err(|e| anyhow!(e.to_string()))
 }
 
@@ -1508,6 +1508,35 @@ mod tests {
                 assert!(g.decrypt);
                 assert_eq!(g.keys, vec!["secret"]);
                 assert_eq!(g.path, Some(PathBuf::from(r"C:\ChromeData")));
+            }
+            other => panic!("Unexpected command: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn cli_parses_mcp_dry_run_only_and_allow_mutating_flags() {
+        let dry = Cli::try_parse_from(["chrome2rust", "mcp", "--dry-run-only"]).unwrap();
+        match dry.command {
+            Some(Commands::Mcp(m)) => {
+                assert!(m.dry_run_only);
+                assert!(!m.allow_mutating);
+                assert_eq!(
+                    chrome2rust_mcp::PolicyMode::from_flags(m.allow_mutating, m.dry_run_only),
+                    chrome2rust_mcp::PolicyMode::DryRunOnly
+                );
+            }
+            other => panic!("Unexpected command: {other:?}"),
+        }
+
+        let both = Cli::try_parse_from(["chrome2rust", "mcp", "--allow-mutating", "--dry-run-only"]).unwrap();
+        match both.command {
+            Some(Commands::Mcp(m)) => {
+                assert!(m.dry_run_only);
+                assert!(m.allow_mutating);
+                assert_eq!(
+                    chrome2rust_mcp::PolicyMode::from_flags(m.allow_mutating, m.dry_run_only),
+                    chrome2rust_mcp::PolicyMode::DryRunOnly
+                );
             }
             other => panic!("Unexpected command: {other:?}"),
         }

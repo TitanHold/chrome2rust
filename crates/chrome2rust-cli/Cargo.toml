@@ -6,6 +6,7 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+publish = false
 description = "Unified high-performance Chrome cache inspection and User Data forensic workstation CLI in 100% pure Rust"
 
 [[bin]]

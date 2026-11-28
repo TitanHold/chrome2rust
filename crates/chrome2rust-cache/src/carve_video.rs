@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 const MAX_REASSEMBLE_BYTES: usize = 512 * 1024 * 1024;
+const MAX_MOOV_DEPTH: usize = 32;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VideoCarveRecord {
@@ -183,7 +184,7 @@ fn parse_mp4_boxes(bytes: &[u8]) -> (Option<f64>, String, bool, bool, bool) {
         match kind {
             b"moov" => {
                 has_moov = true;
-                inspect_moov(body, &mut duration_secs, &mut codecs);
+                inspect_moov(body, 0, &mut duration_secs, &mut codecs);
             }
             b"moof" => has_moof = true,
             b"mdat" => has_mdat = true,
@@ -198,7 +199,10 @@ fn parse_mp4_boxes(bytes: &[u8]) -> (Option<f64>, String, bool, bool, bool) {
     (duration_secs, codecs.join(","), has_moov, has_moof, has_mdat)
 }
 
-fn inspect_moov(moov: &[u8], duration_secs: &mut Option<f64>, codecs: &mut Vec<String>) {
+fn inspect_moov(moov: &[u8], depth: usize, duration_secs: &mut Option<f64>, codecs: &mut Vec<String>) {
+    if depth >= MAX_MOOV_DEPTH {
+        return;
+    }
     let mut pos = 0usize;
     while pos + 8 <= moov.len() {
         let size = u32::from_be_bytes(moov[pos..pos + 4].try_into().unwrap()) as usize;
@@ -226,7 +230,7 @@ fn inspect_moov(moov: &[u8], duration_secs: &mut Option<f64>, codecs: &mut Vec<S
                 }
             }
         } else if matches!(kind, b"trak" | b"mdia" | b"minf" | b"stbl") {
-            inspect_moov(body, duration_secs, codecs);
+            inspect_moov(body, depth + 1, duration_secs, codecs);
         } else if kind == b"stsd" && body.len() >= 16 {
             let entry_type = String::from_utf8_lossy(&body[12..16]).to_string();
             if entry_type.chars().all(|c| c.is_ascii_alphanumeric()) && !codecs.contains(&entry_type) {
@@ -277,14 +281,15 @@ fn read_ebml_vint_id(b: &[u8], pos: usize) -> Option<(u32, usize)> {
         return None;
     }
     let len = first.leading_zeros() as usize + 1;
-    if len > 4 || pos + len > b.len() {
+    let end = pos.checked_add(len)?;
+    if len > 4 || end > b.len() {
         return None;
     }
     let mut val = 0u32;
     for i in 0..len {
         val = (val << 8) | (b[pos + i] as u32);
     }
-    Some((val, pos + len))
+    Some((val, end))
 }
 
 fn read_ebml_vint_size(b: &[u8], pos: usize) -> Option<(Option<u64>, usize)> {
@@ -293,10 +298,11 @@ fn read_ebml_vint_size(b: &[u8], pos: usize) -> Option<(Option<u64>, usize)> {
         return None;
     }
     let len = first.leading_zeros() as usize + 1;
-    if len > 8 || pos + len > b.len() {
+    let end = pos.checked_add(len)?;
+    if len > 8 || end > b.len() {
         return None;
     }
-    let mask = 0xFFu8 >> len;
+    let mask = if len >= 8 { 0 } else { 0xFFu8 >> len };
     let mut val = (first & mask) as u64;
     let mut all_ones = (first & mask) == mask;
     for i in 1..len {
@@ -307,9 +313,9 @@ fn read_ebml_vint_size(b: &[u8], pos: usize) -> Option<(Option<u64>, usize)> {
         val = (val << 8) | (byte as u64);
     }
     if all_ones {
-        Some((None, pos + len))
+        Some((None, end))
     } else {
-        Some((Some(val), pos + len))
+        Some((Some(val), end))
     }
 }
 
@@ -1114,5 +1120,88 @@ mod tests {
         assert_eq!(stem1, stem2);
         assert_eq!(idx1, 1);
         assert_eq!(idx2, 2);
+    }
+
+    #[test]
+    fn test_ebml_8byte_vint_size_unknown_and_explicit_no_overflow() {
+        // Standard 8-byte EBML unknown-size VINT: 01 FF FF FF FF FF FF FF
+        let unknown_vint = [0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF];
+        assert_eq!(read_ebml_vint_size(&unknown_vint, 0), Some((None, 8)));
+
+        // Explicit 8-byte EBML VINT encoding value 42
+        let explicit_vint = [0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2A];
+        assert_eq!(read_ebml_vint_size(&explicit_vint, 0), Some((Some(42), 8)));
+
+        // Full WebM stream with standard 8-byte unknown-length Segment header
+        let mut webm = vec![0x1A, 0x45, 0xDF, 0xA3, 0x88]; // EBML header len=8
+        webm.extend_from_slice(&[0x42, 0x82, 0x84]); // DocType len=4
+        webm.extend_from_slice(b"webm");
+        webm.extend_from_slice(&[0x18, 0x53, 0x80, 0x67]); // Segment ID
+        webm.extend_from_slice(&unknown_vint); // 8-byte unknown size
+        webm.extend_from_slice(&[0x15, 0x49, 0xA9, 0x66, 0x93]); // Info len=19
+        webm.extend_from_slice(&[0x2A, 0xD7, 0xB1, 0x84]);
+        webm.extend_from_slice(&1_000_000u32.to_be_bytes());
+        webm.extend_from_slice(&[0x44, 0x89, 0x88]);
+        webm.extend_from_slice(&2000.0f64.to_be_bytes());
+
+        let meta = inspect_video_bytes(&webm, "https://v.test/live.webm", Some("video/webm")).unwrap();
+        assert_eq!(meta.container, "WebM");
+        assert!((meta.duration_secs.unwrap() - 2.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn test_mp4_deeply_nested_moov_respects_depth_cap() {
+        // Wrap an mvhd box inside 128 nested trak boxes (exceeds MAX_MOOV_DEPTH = 32)
+        let mut inner = vec![0u8; 20];
+        inner[12..16].copy_from_slice(&1000u32.to_be_bytes());
+        inner[16..20].copy_from_slice(&9000u32.to_be_bytes());
+        let mut box_bytes = Vec::new();
+        box_bytes.extend_from_slice(&((8 + inner.len()) as u32).to_be_bytes());
+        box_bytes.extend_from_slice(b"mvhd");
+        box_bytes.extend_from_slice(&inner);
+
+        for _ in 0..128 {
+            let mut wrapped = Vec::with_capacity(8 + box_bytes.len());
+            wrapped.extend_from_slice(&((8 + box_bytes.len()) as u32).to_be_bytes());
+            wrapped.extend_from_slice(b"trak");
+            wrapped.extend_from_slice(&box_bytes);
+            box_bytes = wrapped;
+        }
+
+        let mut mp4 = Vec::new();
+        mp4.extend_from_slice(&16u32.to_be_bytes());
+        mp4.extend_from_slice(b"ftypisom");
+        mp4.extend_from_slice(&[0; 4]);
+        mp4.extend_from_slice(&((8 + box_bytes.len()) as u32).to_be_bytes());
+        mp4.extend_from_slice(b"moov");
+        mp4.extend_from_slice(&box_bytes);
+
+        let meta = inspect_video_bytes(&mp4, "https://v.test/deep.mp4", Some("video/mp4")).unwrap();
+        assert_eq!(meta.container, "MP4");
+        assert_eq!(meta.duration_secs, None);
+
+        // Normal depth (moov -> trak -> mdia -> minf -> stbl -> stsd) still extracts codec
+        let mut stsd = Vec::new();
+        stsd.extend_from_slice(&24u32.to_be_bytes());
+        stsd.extend_from_slice(b"stsd");
+        stsd.extend_from_slice(&[0u8; 12]);
+        stsd.extend_from_slice(b"avc1");
+        let mut normal_chain = stsd;
+        for kind in [b"stbl", b"minf", b"mdia", b"trak"] {
+            let mut wrapped = Vec::with_capacity(8 + normal_chain.len());
+            wrapped.extend_from_slice(&((8 + normal_chain.len()) as u32).to_be_bytes());
+            wrapped.extend_from_slice(kind);
+            wrapped.extend_from_slice(&normal_chain);
+            normal_chain = wrapped;
+        }
+        let mut ok_mp4 = Vec::new();
+        ok_mp4.extend_from_slice(&16u32.to_be_bytes());
+        ok_mp4.extend_from_slice(b"ftypisom");
+        ok_mp4.extend_from_slice(&[0; 4]);
+        ok_mp4.extend_from_slice(&((8 + normal_chain.len()) as u32).to_be_bytes());
+        ok_mp4.extend_from_slice(b"moov");
+        ok_mp4.extend_from_slice(&normal_chain);
+        let ok_meta = inspect_video_bytes(&ok_mp4, "https://v.test/ok.mp4", Some("video/mp4")).unwrap();
+        assert_eq!(ok_meta.codec_hint, "avc1");
     }
 }

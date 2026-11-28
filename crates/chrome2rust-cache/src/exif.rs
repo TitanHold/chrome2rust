@@ -206,7 +206,8 @@ fn extract_png_exif(b: &[u8]) -> Option<ExifMetadata> {
         let kind = &b[pos + 4..pos + 8];
         let data_start = pos + 8;
         let data_end = data_start.checked_add(len)?;
-        if data_end + 4 > b.len() {
+        let next_pos = data_end.checked_add(4)?;
+        if next_pos > b.len() {
             break;
         }
         if kind == b"eXIf" {
@@ -217,7 +218,7 @@ fn extract_png_exif(b: &[u8]) -> Option<ExifMetadata> {
         } else if kind == b"IEND" {
             break;
         }
-        pos = data_end + 4;
+        pos = next_pos;
     }
     None
 }
@@ -256,7 +257,10 @@ fn parse_webp(b: &[u8]) -> (Option<u32>, Option<u32>, Option<ExifMetadata>) {
             let slice = &b[dstart..dend];
             exif = parse_tiff_exif(slice.strip_prefix(b"Exif\0\0").unwrap_or(slice));
         }
-        pos = dend + (csize & 1);
+        let Some(next_pos) = dend.checked_add(csize & 1) else {
+            break;
+        };
+        pos = next_pos;
     }
 
     (width, height, exif)
@@ -822,6 +826,18 @@ mod tests {
             let info = inspect_image_and_exif(&avif, Some("avif"));
             assert_eq!(info.width, None);
             assert_eq!(info.height, None);
+        }
+    }
+
+    #[test]
+    fn test_png_exif_chunk_length_overflow_no_panic() {
+        for bad_len in [u32::MAX, u32::MAX - 3] {
+            let mut png = Vec::from(*b"\x89PNG\r\n\x1a\n");
+            png.extend_from_slice(&bad_len.to_be_bytes());
+            png.extend_from_slice(b"eXIf");
+            png.extend_from_slice(&[0u8; 8]);
+            let info = inspect_image_and_exif(&png, Some("png"));
+            assert!(info.exif.is_none());
         }
     }
 }

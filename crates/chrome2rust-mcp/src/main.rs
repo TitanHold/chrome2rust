@@ -20,6 +20,10 @@ struct Args {
     #[arg(long)]
     allow_mutating: bool,
 
+    /// Permit dry_run=true previews of disk-writing tools while denying all live disk writes (-32003); overrides --allow-mutating
+    #[arg(long)]
+    dry_run_only: bool,
+
     /// Log level filter (sent to stderr)
     #[arg(long, default_value = "warn")]
     log_level: String,
@@ -40,13 +44,41 @@ fn main() {
         .with_env_filter(filter)
         .init();
 
-    let policy = if args.allow_mutating {
-        PolicyMode::AllowMutating
-    } else {
-        PolicyMode::ReadOnlyOnly
-    };
+    let policy = PolicyMode::from_flags(args.allow_mutating, args.dry_run_only);
     if let Err(e) = run_stdio_server_with_policy(policy) {
         eprintln!("[chrome2rust-mcp error] Server exited: {e}");
         process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mcp_bin_parses_policy_flags_with_fail_safer_precedence() {
+        let ro = Args::try_parse_from(["chrome2rust-mcp"]).unwrap();
+        assert_eq!(
+            PolicyMode::from_flags(ro.allow_mutating, ro.dry_run_only),
+            PolicyMode::ReadOnlyOnly
+        );
+
+        let dry = Args::try_parse_from(["chrome2rust-mcp", "--dry-run-only"]).unwrap();
+        assert_eq!(
+            PolicyMode::from_flags(dry.allow_mutating, dry.dry_run_only),
+            PolicyMode::DryRunOnly
+        );
+
+        let both = Args::try_parse_from(["chrome2rust-mcp", "--allow-mutating", "--dry-run-only"]).unwrap();
+        assert_eq!(
+            PolicyMode::from_flags(both.allow_mutating, both.dry_run_only),
+            PolicyMode::DryRunOnly
+        );
+
+        let rw = Args::try_parse_from(["chrome2rust-mcp", "--allow-mutating"]).unwrap();
+        assert_eq!(
+            PolicyMode::from_flags(rw.allow_mutating, rw.dry_run_only),
+            PolicyMode::AllowMutating
+        );
     }
 }

@@ -697,4 +697,79 @@ fn test_cli_m2a_21_tools_help_exports_and_mcp_jsonrpc() {
     let rw_resp: serde_json::Value = serde_json::from_slice(&rw_out.stdout).unwrap();
     assert_eq!(rw_resp["result"]["isError"], false);
     assert!(!blocked_rep.exists());
+
+    // --dry-run-only (even alongside --allow-mutating) denies live disk writes (-32003) and allows dry_run=true preview
+    let mut dro_live = bin()
+        .args(["mcp", "--allow-mutating", "--dry-run-only"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let stdin = dro_live.stdin.as_mut().unwrap();
+        writeln!(
+            stdin,
+            "{}",
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 12,
+                "method": "tools/call",
+                "params": {
+                    "name": "chrome2rust_report",
+                    "arguments": {
+                        "path": root.to_string_lossy(),
+                        "output": blocked_rep.to_string_lossy(),
+                        "format": "json",
+                        "confirm_destructive": true
+                    }
+                }
+            })
+        )
+        .unwrap();
+    }
+    let dro_live_out = dro_live.wait_with_output().unwrap();
+    assert!(dro_live_out.status.success());
+    let dro_live_resp: serde_json::Value = serde_json::from_slice(&dro_live_out.stdout).unwrap();
+    assert_eq!(dro_live_resp["error"]["code"], -32003);
+    assert!(
+        dro_live_resp["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("DryRunOnly")
+    );
+    assert!(!blocked_rep.exists());
+
+    let mut dro_preview = bin()
+        .args(["mcp", "--dry-run-only"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let stdin = dro_preview.stdin.as_mut().unwrap();
+        writeln!(
+            stdin,
+            "{}",
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 13,
+                "method": "tools/call",
+                "params": {
+                    "name": "chrome2rust_report",
+                    "arguments": {
+                        "path": root.to_string_lossy(),
+                        "output": blocked_rep.to_string_lossy(),
+                        "format": "json",
+                        "dry_run": true
+                    }
+                }
+            })
+        )
+        .unwrap();
+    }
+    let dro_preview_out = dro_preview.wait_with_output().unwrap();
+    assert!(dro_preview_out.status.success());
+    let dro_preview_resp: serde_json::Value = serde_json::from_slice(&dro_preview_out.stdout).unwrap();
+    assert_eq!(dro_preview_resp["result"]["isError"], false);
+    assert!(!blocked_rep.exists());
 }

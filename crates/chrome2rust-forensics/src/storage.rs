@@ -286,7 +286,14 @@ fn read_chrome_leveldb(
 }
 
 const MAX_LDB_BLOCK_BYTES: usize = 64 * 1024 * 1024;
+const MAX_LDB_TABLE_DECOMPRESSED_BYTES: usize = 64 * 1024 * 1024;
 const MAX_LDB_ENTRIES_PER_BLOCK: usize = 200_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LdbBlockError {
+    Invalid,
+    BudgetExceeded,
+}
 
 /// Parses an in-memory LevelDB `.log` WAL buffer directly into decoded Chrome storage records.
 pub fn parse_leveldb_log_records(bytes: &[u8], is_local_storage: bool) -> Vec<LevelDbKvRecord> {
@@ -414,6 +421,15 @@ fn parse_write_batch(batch: &[u8], is_local_storage: bool, kv: &mut BTreeMap<(St
 }
 
 fn parse_ldb_table(bytes: &[u8], is_local_storage: bool, kv: &mut BTreeMap<(String, String), Option<String>>) {
+    parse_ldb_table_with_cap(bytes, is_local_storage, kv, MAX_LDB_TABLE_DECOMPRESSED_BYTES);
+}
+
+fn parse_ldb_table_with_cap(
+    bytes: &[u8],
+    is_local_storage: bool,
+    kv: &mut BTreeMap<(String, String), Option<String>>,
+    max_table_decompressed_bytes: usize,
+) {
     // LevelDB SSTable footer is 48 bytes; last 8 bytes = magic 0xdb4775248b80fb57
     if bytes.len() < 48 {
         return;
@@ -438,13 +454,18 @@ fn parse_ldb_table(bytes: &[u8], is_local_storage: bool, kv: &mut BTreeMap<(Stri
     let Ok(index_len) = usize::try_from(index_len_u64) else {
         return;
     };
-    let Some(index_block) = read_ldb_block(bytes, index_off, index_len) else {
+    let mut remaining_table_bytes = max_table_decompressed_bytes;
+    let Ok(index_block) = read_ldb_block_capped(bytes, index_off, index_len, remaining_table_bytes) else {
         return;
     };
+    remaining_table_bytes = remaining_table_bytes.saturating_sub(index_block.len());
 
     let mut seen_blocks: std::collections::HashSet<(u64, u64)> = std::collections::HashSet::new();
 
     for (_, handle_bytes) in iter_ldb_block(&index_block) {
+        if remaining_table_bytes == 0 {
+            break;
+        }
         let mut hoff = 0usize;
         let Some(boff_u64) = read_varint64(&handle_bytes, &mut hoff) else {
             continue;
@@ -461,9 +482,12 @@ fn parse_ldb_table(bytes: &[u8], is_local_storage: bool, kv: &mut BTreeMap<(Stri
         let Ok(blen) = usize::try_from(blen_u64) else {
             continue;
         };
-        let Some(data_block) = read_ldb_block(bytes, boff, blen) else {
-            continue;
+        let data_block = match read_ldb_block_capped(bytes, boff, blen, remaining_table_bytes) {
+            Ok(blk) => blk,
+            Err(LdbBlockError::BudgetExceeded) => break,
+            Err(LdbBlockError::Invalid) => continue,
         };
+        remaining_table_bytes = remaining_table_bytes.saturating_sub(data_block.len());
         for (ikey, val_bytes) in iter_ldb_block(&data_block) {
             if ikey.len() < 8 {
                 continue;
@@ -482,46 +506,58 @@ fn parse_ldb_table(bytes: &[u8], is_local_storage: bool, kv: &mut BTreeMap<(Stri
     }
 }
 
+#[cfg(test)]
 fn read_ldb_block(file: &[u8], offset: usize, size: usize) -> Option<Vec<u8>> {
+    read_ldb_block_capped(file, offset, size, MAX_LDB_BLOCK_BYTES).ok()
+}
+
+fn read_ldb_block_capped(file: &[u8], offset: usize, size: usize, max_bytes: usize) -> Result<Vec<u8>, LdbBlockError> {
+    let cap = max_bytes.min(MAX_LDB_BLOCK_BYTES);
     // Each block is followed by 5-byte trailer: compression_type (1B) + crc (4B)
-    let end = offset.checked_add(size)?;
-    let trailer_end = end.checked_add(5)?;
+    let end = offset.checked_add(size).ok_or(LdbBlockError::Invalid)?;
+    let trailer_end = end.checked_add(5).ok_or(LdbBlockError::Invalid)?;
     if trailer_end > file.len() {
-        return None;
+        return Err(LdbBlockError::Invalid);
     }
     let raw = &file[offset..end];
     let comp_type = file[end];
     match comp_type {
         0 => {
-            if raw.len() > MAX_LDB_BLOCK_BYTES {
-                return None;
+            if raw.len() > cap {
+                return Err(LdbBlockError::BudgetExceeded);
             }
-            Some(raw.to_vec())
+            Ok(raw.to_vec())
         }
         1 => {
-            let dec_len = snap::raw::decompress_len(raw).ok()?;
-            if dec_len > MAX_LDB_BLOCK_BYTES {
-                return None;
+            let dec_len = snap::raw::decompress_len(raw).map_err(|_| LdbBlockError::Invalid)?;
+            if dec_len > cap {
+                return Err(LdbBlockError::BudgetExceeded);
             }
-            snap::raw::Decoder::new().decompress_vec(raw).ok()
+            let out = snap::raw::Decoder::new()
+                .decompress_vec(raw)
+                .map_err(|_| LdbBlockError::Invalid)?;
+            if out.len() > cap {
+                return Err(LdbBlockError::BudgetExceeded);
+            }
+            Ok(out)
         }
         2 => {
-            let mut d = ruzstd::decoding::StreamingDecoder::new(raw).ok()?;
+            let mut d = ruzstd::decoding::StreamingDecoder::new(raw).map_err(|_| LdbBlockError::Invalid)?;
             let mut out = Vec::new();
             let mut buf = [0u8; 8192];
             loop {
-                let n = std::io::Read::read(&mut d, &mut buf).ok()?;
+                let n = std::io::Read::read(&mut d, &mut buf).map_err(|_| LdbBlockError::Invalid)?;
                 if n == 0 {
                     break;
                 }
-                if out.len().saturating_add(n) > MAX_LDB_BLOCK_BYTES {
-                    return None;
+                if out.len().saturating_add(n) > cap {
+                    return Err(LdbBlockError::BudgetExceeded);
                 }
                 out.extend_from_slice(&buf[..n]);
             }
-            Some(out)
+            Ok(out)
         }
-        _ => None,
+        _ => Err(LdbBlockError::Invalid),
     }
 }
 
@@ -735,5 +771,71 @@ mod tests {
         // 5. UTF-16LE odd-byte tail must not panic
         let s = decode_chrome_encoded_text(b"\x00h\x00i\x00x");
         assert_eq!(s, "hi");
+    }
+
+    #[test]
+    fn test_parse_ldb_table_enforces_cumulative_decompression_cap() {
+        let mut table = Vec::new();
+        let mut index_block = Vec::new();
+        let mut enc = snap::raw::Encoder::new();
+
+        // Build 18 distinct Snappy-compressed data blocks of ~4 MiB each (72 MiB > 64 MiB cap)
+        let payload_val = format!("\x01{}", "A".repeat(4 * 1024 * 1024));
+        for i in 0..18usize {
+            let mut blk = Vec::new();
+            let mut ikey = format!("_https://cap.test\0\x01k{i:02}").into_bytes();
+            ikey.extend_from_slice(&1u64.to_le_bytes()); // vtype=1 (Put)
+            encode_varint64(0, &mut blk);
+            encode_varint64(ikey.len() as u64, &mut blk);
+            encode_varint64(payload_val.len() as u64, &mut blk);
+            blk.extend_from_slice(&ikey);
+            blk.extend_from_slice(payload_val.as_bytes());
+            blk.extend_from_slice(&0u32.to_le_bytes()); // num_restarts = 0
+
+            let compressed = enc.compress_vec(&blk).unwrap();
+            let boff = table.len() as u64;
+            let blen = compressed.len() as u64;
+            table.extend_from_slice(&compressed);
+            table.extend_from_slice(&[1, 0, 0, 0, 0]); // Snappy compression + dummy crc
+
+            let mut handle = Vec::new();
+            encode_varint64(boff, &mut handle);
+            encode_varint64(blen, &mut handle);
+            let idx_key = format!("b{i:02}");
+            encode_varint64(0, &mut index_block);
+            encode_varint64(idx_key.len() as u64, &mut index_block);
+            encode_varint64(handle.len() as u64, &mut index_block);
+            index_block.extend_from_slice(idx_key.as_bytes());
+            index_block.extend_from_slice(&handle);
+        }
+        index_block.extend_from_slice(&0u32.to_le_bytes()); // num_restarts = 0
+
+        let index_off = table.len() as u64;
+        let index_len = index_block.len() as u64;
+        table.extend_from_slice(&index_block);
+        table.extend_from_slice(&[0, 0, 0, 0, 0]); // uncompressed index block
+
+        // 48-byte LevelDB footer
+        let mut footer = Vec::new();
+        encode_varint64(0, &mut footer); // metaindex_off
+        encode_varint64(0, &mut footer); // metaindex_len
+        encode_varint64(index_off, &mut footer);
+        encode_varint64(index_len, &mut footer);
+        footer.resize(40, 0);
+        footer.extend_from_slice(&0xdb4775248b80fb57u64.to_le_bytes());
+        table.extend_from_slice(&footer);
+
+        // Default 64 MiB cap halts before all 18 blocks (72 MiB) are decompressed
+        let recs = parse_ldb_table_records(&table, true);
+        assert!(
+            recs.len() >= 14 && recs.len() < 16,
+            "unexpected record count: {}",
+            recs.len()
+        );
+
+        // Small explicit cap halts even earlier
+        let mut small_kv = BTreeMap::new();
+        parse_ldb_table_with_cap(&table, true, &mut small_kv, 9 * 1024 * 1024);
+        assert_eq!(small_kv.len(), 2);
     }
 }

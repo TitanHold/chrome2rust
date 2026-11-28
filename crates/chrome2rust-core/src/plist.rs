@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 const MAX_PLIST_DEPTH: usize = 64;
 const MAX_PLIST_OBJECTS: usize = 2_000_000;
 const MAX_PLIST_DECODED_NODES: usize = 250_000;
+const MAX_PLIST_DECODED_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum PlistValue {
@@ -179,7 +180,18 @@ fn parse_bplist00(bytes: &[u8]) -> Result<PlistValue, ChromeError> {
     };
     let mut visited = vec![false; ctx.offsets.len()];
     let mut remaining_budget = MAX_PLIST_DECODED_NODES;
-    ctx.decode_object(top_object, 0, &mut visited, &mut remaining_budget)
+    let mut remaining_bytes = MAX_PLIST_DECODED_BYTES;
+    ctx.decode_object(top_object, 0, &mut visited, &mut remaining_budget, &mut remaining_bytes)
+}
+
+fn consume_byte_budget(remaining_bytes: &mut usize, bytes: usize) -> Result<(), ChromeError> {
+    if bytes > *remaining_bytes {
+        return Err(ChromeError::InvalidFormat(
+            "bplist00 decoded byte budget exceeded".into(),
+        ));
+    }
+    *remaining_bytes -= bytes;
+    Ok(())
 }
 
 struct BplistCtx<'a> {
@@ -221,6 +233,7 @@ impl<'a> BplistCtx<'a> {
         depth: usize,
         visited: &mut [bool],
         remaining_budget: &mut usize,
+        remaining_bytes: &mut usize,
     ) -> Result<PlistValue, ChromeError> {
         if *remaining_budget == 0 {
             return Err(ChromeError::InvalidFormat(
@@ -228,6 +241,7 @@ impl<'a> BplistCtx<'a> {
             ));
         }
         *remaining_budget -= 1;
+        consume_byte_budget(remaining_bytes, std::mem::size_of::<PlistValue>())?;
         if depth > MAX_PLIST_DEPTH {
             return Err(ChromeError::InvalidFormat("bplist00 max nesting depth exceeded".into()));
         }
@@ -309,6 +323,7 @@ impl<'a> BplistCtx<'a> {
                 if end > self.offset_table_offset {
                     return Err(ChromeError::InvalidFormat("truncated bplist00 data".into()));
                 }
+                consume_byte_budget(remaining_bytes, len)?;
                 Ok(PlistValue::Data(self.bytes[start..end].to_vec()))
             }
             0x50 => {
@@ -319,9 +334,10 @@ impl<'a> BplistCtx<'a> {
                 if end > self.offset_table_offset {
                     return Err(ChromeError::InvalidFormat("truncated bplist00 ascii string".into()));
                 }
-                Ok(PlistValue::String(
-                    String::from_utf8_lossy(&self.bytes[start..end]).to_string(),
-                ))
+                consume_byte_budget(remaining_bytes, len)?;
+                let s = String::from_utf8_lossy(&self.bytes[start..end]).into_owned();
+                consume_byte_budget(remaining_bytes, s.len().saturating_sub(len))?;
+                Ok(PlistValue::String(s))
             }
             0x60 => {
                 let (char_count, start) = self.read_len(off, info)?;
@@ -334,13 +350,16 @@ impl<'a> BplistCtx<'a> {
                 if end > self.offset_table_offset {
                     return Err(ChromeError::InvalidFormat("truncated bplist00 utf16 string".into()));
                 }
+                consume_byte_budget(remaining_bytes, byte_len)?;
                 let units: Vec<u16> = self.bytes[start..end]
                     .as_chunks::<2>()
                     .0
                     .iter()
                     .map(|&[hi, lo]| u16::from_be_bytes([hi, lo]))
                     .collect();
-                Ok(PlistValue::String(String::from_utf16_lossy(&units)))
+                let s = String::from_utf16_lossy(&units);
+                consume_byte_budget(remaining_bytes, s.len().saturating_sub(byte_len))?;
+                Ok(PlistValue::String(s))
             }
             0x80 => {
                 let len = (info as usize) + 1;
@@ -368,7 +387,7 @@ impl<'a> BplistCtx<'a> {
                 for i in 0..count {
                     let r_start = start + i * self.object_ref_size;
                     let r_idx = read_be_uint(&self.bytes[r_start..r_start + self.object_ref_size])? as usize;
-                    arr.push(self.decode_object(r_idx, depth + 1, visited, remaining_budget)?);
+                    arr.push(self.decode_object(r_idx, depth + 1, visited, remaining_budget, remaining_bytes)?);
                 }
                 Ok(PlistValue::Array(arr))
             }
@@ -390,13 +409,17 @@ impl<'a> BplistCtx<'a> {
                     let v_start = start + (count + i) * self.object_ref_size;
                     let k_idx = read_be_uint(&self.bytes[k_start..k_start + self.object_ref_size])? as usize;
                     let v_idx = read_be_uint(&self.bytes[v_start..v_start + self.object_ref_size])? as usize;
-                    let key_val = self.decode_object(k_idx, depth + 1, visited, remaining_budget)?;
+                    let key_val = self.decode_object(k_idx, depth + 1, visited, remaining_budget, remaining_bytes)?;
                     let key = match key_val {
                         PlistValue::String(s) => s,
                         PlistValue::Integer(n) => n.to_string(),
-                        other => format!("{other:?}"),
+                        other => {
+                            let s = format!("{other:?}");
+                            consume_byte_budget(remaining_bytes, s.len())?;
+                            s
+                        }
                     };
-                    let val = self.decode_object(v_idx, depth + 1, visited, remaining_budget)?;
+                    let val = self.decode_object(v_idx, depth + 1, visited, remaining_budget, remaining_bytes)?;
                     map.insert(key, val);
                 }
                 Ok(PlistValue::Dict(map))
@@ -943,6 +966,43 @@ mod tests {
                 "depth={depth} took too long: {elapsed:?}"
             );
         }
+    }
+
+    #[test]
+    fn test_bplist00_shared_blob_dag_byte_budget_rejects_promptly() {
+        // Object 0: Array referencing object 1 200 times (only 201 nodes << MAX_PLIST_DECODED_NODES)
+        // Object 1: 512 KiB Data blob -> 200 * 512 KiB = 100 MiB > 64 MiB MAX_PLIST_DECODED_BYTES
+        let blob_len = 512 * 1024usize;
+        let repeats = 200usize;
+        let mut out = Vec::from(*b"bplist00");
+        let off0 = out.len() as u32;
+        push_bplist_header(&mut out, 0xA0, repeats);
+        out.resize(out.len() + repeats, 1u8); // 1-byte refs to object 1
+        let off1 = out.len() as u32;
+        push_bplist_header(&mut out, 0x40, blob_len);
+        out.resize(out.len() + blob_len, b'X');
+
+        let offset_table_offset = out.len() as u64;
+        out.extend_from_slice(&off0.to_be_bytes());
+        out.extend_from_slice(&off1.to_be_bytes());
+        out.extend_from_slice(&[0u8; 6]);
+        out.push(4); // offset_int_size
+        out.push(1); // object_ref_size
+        out.extend_from_slice(&2u64.to_be_bytes()); // num_objects
+        out.extend_from_slice(&0u64.to_be_bytes()); // top_object
+        out.extend_from_slice(&offset_table_offset.to_be_bytes());
+
+        let start = std::time::Instant::now();
+        let err = parse_plist(&out).unwrap_err();
+        let elapsed = start.elapsed();
+        assert!(
+            err.to_string().contains("byte budget"),
+            "expected byte budget error, got: {err}"
+        );
+        assert!(
+            elapsed < std::time::Duration::from_secs(2),
+            "shared-blob DAG bomb took too long: {elapsed:?}"
+        );
     }
 
     #[test]
