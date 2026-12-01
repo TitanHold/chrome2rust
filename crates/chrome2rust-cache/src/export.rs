@@ -409,12 +409,20 @@ pub struct ExtractSummary {
 }
 
 pub fn extract_cache_entries(entries: &[&CacheEntry], opts: &ExtractOptions) -> Result<ExtractSummary, ChromeError> {
+    extract_cache_entries_tracked(entries, opts).map(|(summary, _)| summary)
+}
+
+pub fn extract_cache_entries_tracked(
+    entries: &[&CacheEntry],
+    opts: &ExtractOptions,
+) -> Result<(ExtractSummary, Vec<PathBuf>), ChromeError> {
     std::fs::create_dir_all(&opts.output_dir).map_err(|e| ChromeError::Io {
         path: opts.output_dir.display().to_string(),
         source: e,
     })?;
 
     let mut summary = ExtractSummary::default();
+    let mut written_files = Vec::new();
 
     for entry in entries {
         if entry.deleted_file {
@@ -466,6 +474,7 @@ pub fn extract_cache_entries(entries: &[&CacheEntry], opts: &ExtractOptions) -> 
             Ok(()) => {
                 summary.extracted_count += 1;
                 summary.bytes_written += bytes.len() as u64;
+                written_files.push(dest_path);
             }
             Err(e) => {
                 summary.failed_count += 1;
@@ -474,7 +483,7 @@ pub fn extract_cache_entries(entries: &[&CacheEntry], opts: &ExtractOptions) -> 
         }
     }
 
-    Ok(summary)
+    Ok((summary, written_files))
 }
 
 fn build_extract_path(entry: &CacheEntry, payload: &[u8], opts: &ExtractOptions) -> PathBuf {
