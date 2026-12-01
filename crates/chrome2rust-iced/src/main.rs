@@ -7,7 +7,10 @@ mod views;
 
 use app::App;
 use chrome2rust_core::logging::init_logging;
+use guap_gui_iced::run_iced_cockpit;
+use guap_table::{GuapShellMode, TableProvidersWorkbenchHost, UiPolicyPosture};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LaunchArgs {
@@ -15,6 +18,7 @@ pub struct LaunchArgs {
     pub decrypt: bool,
     pub keys: Vec<String>,
     pub pick: bool,
+    pub cockpit: bool,
 }
 
 pub fn parse_launch_args_from<I>(args: I) -> LaunchArgs
@@ -27,6 +31,7 @@ where
         match arg.as_str() {
             "--decrypt" => out.decrypt = true,
             "--pick" | "--browse" => out.pick = true,
+            "--cockpit" => out.cockpit = true,
             "--key" => {
                 if let Some(k) = iter.next() {
                     out.keys.push(k);
@@ -34,7 +39,7 @@ where
             }
             "--help" | "-h" => {
                 println!(
-                    "chrome2rust-iced [PATH] [--pick] [--decrypt] [--key <PASSPHRASE_OR_HEX>]\n\
+                    "chrome2rust-iced [PATH] [--pick] [--decrypt] [--key <PASSPHRASE_OR_HEX>] [--cockpit]\n\
                      Launch the cross-platform Iced desktop forensic console for chrome2rust (Linux, macOS, Windows)."
                 );
                 std::process::exit(0);
@@ -54,6 +59,17 @@ where
 
 const APP_ICON_RGBA: &[u8] = include_bytes!("../assets/icon_32x32.rgba");
 
+fn build_cockpit_host(target_path: Option<PathBuf>) -> TableProvidersWorkbenchHost {
+    TableProvidersWorkbenchHost::new(
+        "chrome2rust",
+        "chrome2rust — Multi-Browser Forensics Console",
+        UiPolicyPosture::ReadOnlyOnly,
+        vec![Arc::new(
+            chrome2rust_forensics::unified::UnifiedHistoryTableProvider::new(target_path),
+        )],
+    )
+}
+
 fn main() -> iced::Result {
     let _ = init_logging("warn", None);
     let mut launch = parse_launch_args_from(std::env::args().skip(1));
@@ -61,6 +77,14 @@ fn main() -> iced::Result {
         launch.path = rfd::FileDialog::new()
             .set_title("Select Chrome User Data, Profile, or Cache Folder")
             .pick_folder();
+    }
+    if launch.cockpit {
+        let host = build_cockpit_host(launch.path.clone());
+        return run_iced_cockpit(
+            host,
+            GuapShellMode::StandaloneSuite,
+            "chrome2rust — Multi-Browser Forensics Console",
+        );
     }
     let icon = iced::window::icon::from_rgba(APP_ICON_RGBA.to_vec(), 32, 32).ok();
 
@@ -81,17 +105,46 @@ fn main() -> iced::Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use guap_gui_iced::{CockpitMessage, IcedCockpitApp};
+    use guap_table::GuapShellAction;
 
     #[test]
     fn parses_launch_args_with_path_decrypt_keys_and_pick() {
         let parsed = parse_launch_args_from(
-            ["/tmp/chrome_profile", "--decrypt", "--key", "peanuts", "--pick"]
-                .into_iter()
-                .map(str::to_string),
+            [
+                "/tmp/chrome_profile",
+                "--decrypt",
+                "--key",
+                "peanuts",
+                "--pick",
+                "--cockpit",
+            ]
+            .into_iter()
+            .map(str::to_string),
         );
         assert_eq!(parsed.path, Some(PathBuf::from("/tmp/chrome_profile")));
         assert!(parsed.decrypt);
         assert!(parsed.pick);
+        assert!(parsed.cockpit);
         assert_eq!(parsed.keys, vec!["peanuts"]);
+    }
+
+    #[test]
+    fn standalone_cockpit_locks_readonly_and_disables_ai_drawer() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let host = build_cockpit_host(Some(dir.path().to_path_buf()));
+        let mut app = IcedCockpitApp::new(host, GuapShellMode::StandaloneSuite);
+
+        assert!(!app.state().ai_drawer_open);
+        assert!(app.state().locked_readonly);
+        assert_eq!(app.state().effective_policy(), UiPolicyPosture::ReadOnlyOnly);
+
+        let _ = app.update(CockpitMessage::Action(GuapShellAction::ToggleAiApprovalDrawer));
+        assert!(!app.state().ai_drawer_open);
+
+        let _ = app.update(CockpitMessage::Action(GuapShellAction::SetPolicyPosture(
+            UiPolicyPosture::AllowMutating,
+        )));
+        assert_eq!(app.state().effective_policy(), UiPolicyPosture::ReadOnlyOnly);
     }
 }
