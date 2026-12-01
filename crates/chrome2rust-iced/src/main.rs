@@ -10,7 +10,6 @@ use chrome2rust_core::logging::init_logging;
 use guap_gui_iced::run_iced_cockpit;
 use guap_table::{GuapShellMode, TableProvidersWorkbenchHost, UiPolicyPosture};
 use std::path::PathBuf;
-use std::sync::Arc;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LaunchArgs {
@@ -60,13 +59,12 @@ where
 const APP_ICON_RGBA: &[u8] = include_bytes!("../assets/icon_32x32.rgba");
 
 fn build_cockpit_host(target_path: Option<PathBuf>) -> TableProvidersWorkbenchHost {
+    let providers = chrome2rust_forensics::providers::build_browser_tool_providers(target_path.as_deref());
     TableProvidersWorkbenchHost::new(
         "chrome2rust",
         "chrome2rust — Multi-Browser Forensics Console",
         UiPolicyPosture::ReadOnlyOnly,
-        vec![Arc::new(
-            chrome2rust_forensics::unified::UnifiedHistoryTableProvider::new(target_path),
-        )],
+        providers,
     )
 }
 
@@ -133,6 +131,7 @@ mod tests {
     fn standalone_cockpit_locks_readonly_and_disables_ai_drawer() {
         let dir = tempfile::tempdir().expect("tempdir");
         let host = build_cockpit_host(Some(dir.path().to_path_buf()));
+        assert_eq!(host.providers().len(), 21);
         let mut app = IcedCockpitApp::new(host, GuapShellMode::StandaloneSuite);
 
         assert!(!app.state().ai_drawer_open);
