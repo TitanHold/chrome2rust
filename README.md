@@ -233,12 +233,14 @@ chrome2rust carve video "/path/to/sample_fmp4.mp4" -f json
 
 ## Model Context Protocol (MCP) for AI Agents
 
-`chrome2rust` includes a built-in [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) JSON-RPC 2.0 server (`chrome2rust mcp` or the standalone `chrome2rust-mcp` binary) exposing **29 forensic tools (`27` read-only + `2` mutating/disk-writing)** (`8` core Chromium tools + `21` multi-browser, search-query, and media-carving `TableProvider`s). All diagnostic logs stream to `stderr` so `stdout` carries clean JSON-RPC envelopes.
+`chrome2rust` includes a built-in [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) JSON-RPC 2.0 server (`chrome2rust mcp` or the standalone `chrome2rust-mcp` binary) exposing **29 forensic tools (`27` read-only + `2` mutating/disk-writing; exact tool count unchanged)** (`8` core Chromium tools + `21` multi-browser, search-query, and media-carving `TableProvider`s) and advertising `capabilities.experimental.guapRollback = true` in `initialize`. All diagnostic logs stream to `stderr` so `stdout` carries clean JSON-RPC envelopes.
 
-### Policy Modes & `-32003` Safety Gating (`guap-mcp`)
+### Policy Modes, Schema Validation & `guap/rollback` (`guap-mcp`)
 - **Default (`ReadOnlyOnly`)**: All **27 read-only tools** execute freely. Disk-writing tools (`chrome2rust_cache_extract`, `chrome2rust_report`) and optional disk-writing parameters (`chrome2rust_custody` with `output_manifest`; `chrome2rust_carve_images`/`chrome2rust_carve_video` with `extract_dir`) are **denied with JSON-RPC error `-32003` (`SAFETY REFUSAL`)**.
 - **`--dry-run-only` (`DryRunOnly`)**: Permits `dry_run: true` previews of disk-writing tools while denying all live disk writes (`-32003`). Takes fail-safer precedence over `--allow-mutating`.
 - **`--allow-mutating` (`AllowMutating`)**: Permits disk-writing tools/parameters **only** when the caller explicitly passes `confirm_destructive: true` (otherwise returns `-32003`).
+- **Policy-First Schema Validation (`-32003` before `-32602`)**: Both the legacy dispatcher and `guap-mcp` registry (with pre-registry `enforce_conditional_carve_policy` for `extract_dir`) enforce `-32003` policy refusals before `validate_against_schema` (`-32602`). Schema parity updates allow `sort` as `["string", "array"]` and expose `browser` across all 21 `BrowserTableAction` tools, plus `dry_run`/`confirm_destructive` on legacy schemas.
+- **`RollbackSnapshot` & `guap/rollback`**: Disk-writing paths (`chrome2rust_cache_extract` via `extract_cache_entries_tracked`, `chrome2rust_carve_images`/`chrome2rust_carve_video` with `extract_dir`, `chrome2rust_custody` with `output_manifest`, and `chrome2rust_report` single/`all` bundles up to `4 MiB` inline backup) emit `RollbackSnapshot` payloads restored via `guap/rollback`.
 
 Core Chromium tools (`6` read-only + `2` mutating):
 - **Read-Only (`6`)**: `chrome2rust_profiles`, `chrome2rust_sniff`, `chrome2rust_cache_list`, `chrome2rust_cache_inspect`, `chrome2rust_analyze`, `chrome2rust_custody` *(optional `output_manifest` is policy-gated)*

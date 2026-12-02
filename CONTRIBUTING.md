@@ -17,7 +17,7 @@ The workspace is organized into 8 modular crates:
 ## Development Workflow
 
 1. Fork and clone the repository.
-2. Ensure you have a recent stable Rust toolchain installed (`rustup update stable`, MSRV `1.88+`).
+2. Ensure you have a recent stable Rust toolchain installed (`rustup update stable`, MSRV `1.89+`).
 3. Create a feature branch (`git checkout -b feature/my-enhancement`).
 4. Run checks, linter, and tests:
    ```bash

@@ -8,6 +8,10 @@ and releases follow **GUAP Policy G10** (`YYYY.MM.DD-<h4 >` Git tags; Cargo SemV
 ## [Unreleased]
 
 ### Added & Changed
+- **MCP Pre-Execution Schema Validation & `guap/rollback` (`chrome2rust-mcp`, `chrome2rust-cache`)**:
+  - Advertises `capabilities.experimental.guapRollback = true` in `initialize` while preserving the exact 29-tool surface (`27` read-only + `2` mutating).
+  - Enforces `-32003` policy refusals before `-32602` `validate_against_schema` validation across both legacy tools and `guap-mcp` registry tools (including pre-registry `enforce_conditional_carve_policy` for `extract_dir`), and aligns schemas (`sort: ["string", "array"]` and `browser` across all 21 `BrowserTableAction` tools, plus `dry_run`/`confirm_destructive` on legacy schemas).
+  - Emits `RollbackSnapshot` payloads and handles `guap/rollback` compensating restores (up to `4 MiB` inline backup) for `chrome2rust_cache_extract` (`extract_cache_entries_tracked`), `chrome2rust_carve_images`/`chrome2rust_carve_video` (`extract_dir`), `chrome2rust_custody` (`output_manifest`), and `chrome2rust_report` (single/`all` bundles).
 - **Automated Security Scanning, Policy G10 Releases & MCP Policy Hardening**: Added `.github/workflows/codeql.yml` (CodeQL static analysis for Rust and GitHub Actions), enforced `cargo-deny` (`advisories bans licenses sources`), standardized workspace MSRV to Rust `1.89`, aligned `.github/workflows/release.yml` to Policy G10 (`YYYY.MM.DD-<h4 >`) tags with protected `release-approval` environments, and enforced default `ReadOnlyOnly` (`-32003`) / `--dry-run-only` / `--allow-mutating` + `confirm_destructive` policy gates across all 29 MCP tools (`27` read-only + `2` mutating).
 
 ## [0.2.2] - 2026-11-19
