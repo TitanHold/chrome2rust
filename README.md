@@ -10,6 +10,9 @@ Part of the **GUAP** Ecosystem (`guap.ca`) • [**Project Hub & Web Documentatio
 [![GUI: WinSafe Win32 + Iced 0.14](https://img.shields.io/badge/GUI-WinSafe%20Win32%20%2B%20Iced%200.14-cyan.svg)](crates/chrome2rust-win32)
 [![MCP: stdio JSON-RPC](https://img.shields.io/badge/MCP-stdio%20JSON--RPC%202.0%20(29%20Tools)-purple.svg)](crates/chrome2rust-mcp)
 
+> [!WARNING]
+> **Status: Active Development — Not Ready for Public Use** — `chrome2rust` is currently under active development; APIs, CLI flags, and packaging formats are subject to change and are not yet ready for production or public use.
+
 Ready-to-submit **WinGet** & **Homebrew** manifests live in [`packaging/`](packaging/README.md).
 
 **`chrome2rust`** is an ultra-fast, memory-safe, read-only cross-platform Chromium-family cache inspection and `User Data` forensic workstation written in **100% pure Rust**. Developed by **Andrew Paolucci**, it ships **two specialized pure-Rust desktop GUIs** alongside the CLI and MCP server:
