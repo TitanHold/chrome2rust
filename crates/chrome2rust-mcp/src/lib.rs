@@ -1519,6 +1519,17 @@ pub fn handle_jsonrpc_request_with_policy(req: &Value, policy: PolicyMode) -> Op
                     "SAFETY REFUSAL: guap/rollback is blocked under ReadOnlyOnly policy",
                 ));
             }
+            if policy == PolicyMode::DryRunOnly
+                && req
+                    .get("params")
+                    .and_then(|p| p.get("dry_run"))
+                    .and_then(Value::as_bool)
+                    != Some(true)
+            {
+                return err_resp(JsonRpcError::policy_denied(
+                    "SAFETY REFUSAL: guap/rollback requires dry_run=true under DryRunOnly policy",
+                ));
+            }
             let Some(params) = req.get("params").and_then(Value::as_object) else {
                 return err_resp(JsonRpcError::invalid_params("guap/rollback requires a 'params' object"));
             };
@@ -2528,6 +2539,92 @@ mod tests {
 
         let mut nr_snap = ext_snap.clone();
         nr_snap["restorable"] = json!(false);
+
+        // Policy gates (-32003) must fire BEFORE params.snapshot / restorable validation (-32602)
+        let ro_malformed_rb = handle_jsonrpc_request_with_policy(
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 3051,
+                "method": "guap/rollback",
+                "params": { "snapshot": "malformed", "dry_run": "bad" }
+            }),
+            PolicyMode::ReadOnlyOnly,
+        )
+        .unwrap();
+        assert_eq!(ro_malformed_rb["error"]["code"], -32003);
+
+        let dry_missing_params_rb = handle_jsonrpc_request_with_policy(
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 3052,
+                "method": "guap/rollback",
+                "params": {}
+            }),
+            PolicyMode::DryRunOnly,
+        )
+        .unwrap();
+        assert_eq!(dry_missing_params_rb["error"]["code"], -32003);
+
+        let dry_nr_no_flag_rb = handle_jsonrpc_request_with_policy(
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 3053,
+                "method": "guap/rollback",
+                "params": { "snapshot": nr_snap }
+            }),
+            PolicyMode::DryRunOnly,
+        )
+        .unwrap();
+        assert_eq!(dry_nr_no_flag_rb["error"]["code"], -32003);
+
+        let dry_malformed_rb = handle_jsonrpc_request_with_policy(
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 3054,
+                "method": "guap/rollback",
+                "params": { "snapshot": "malformed", "dry_run": "bad" }
+            }),
+            PolicyMode::DryRunOnly,
+        )
+        .unwrap();
+        assert_eq!(dry_malformed_rb["error"]["code"], -32003);
+
+        let dry_false_rb = handle_jsonrpc_request_with_policy(
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 3055,
+                "method": "guap/rollback",
+                "params": { "snapshot": ext_snap, "dry_run": false }
+            }),
+            PolicyMode::DryRunOnly,
+        )
+        .unwrap();
+        assert_eq!(dry_false_rb["error"]["code"], -32003);
+
+        let dry_missing_snap_rb = handle_jsonrpc_request_with_policy(
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 3056,
+                "method": "guap/rollback",
+                "params": { "dry_run": true }
+            }),
+            PolicyMode::DryRunOnly,
+        )
+        .unwrap();
+        assert_eq!(dry_missing_snap_rb["error"]["code"], -32602);
+
+        let dry_nr_with_flag_rb = handle_jsonrpc_request_with_policy(
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 3057,
+                "method": "guap/rollback",
+                "params": { "snapshot": nr_snap, "dry_run": true }
+            }),
+            PolicyMode::DryRunOnly,
+        )
+        .unwrap();
+        assert_eq!(dry_nr_with_flag_rb["error"]["code"], -32602);
+
         let nr_rb = handle_jsonrpc_request_with_policy(
             &json!({
                 "jsonrpc": "2.0",
