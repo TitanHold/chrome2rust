@@ -2,6 +2,7 @@ name: Feature Request
 description: Suggest a new Chromium artifact parser, cache option, UI enhancement, or MCP capability
 title: "[Feature]: "
 labels: ["enhancement"]
+assignees: ["adpaolucci"]
 body:
   - type: textarea
     id: summary
