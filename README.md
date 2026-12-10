@@ -121,7 +121,7 @@ Automatically locates installed profiles across **Google Chrome**, **Chromium**,
 ### Build Release Binaries
 ```bash
 # Clone the repository
-git clone https://github.com/adpaolucci/chrome2rust.git
+git clone https://github.com/TitanHold/chrome2rust.git
 cd chrome2rust
 
 # Run all workspace unit and integration tests
