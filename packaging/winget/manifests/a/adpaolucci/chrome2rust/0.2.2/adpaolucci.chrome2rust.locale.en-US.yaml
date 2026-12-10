@@ -5,11 +5,11 @@ PackageVersion: 0.2.2
 PackageLocale: en-US
 Publisher: adpaolucci
 PublisherUrl: https://github.com/adpaolucci
-PublisherSupportUrl: https://github.com/adpaolucci/chrome2rust/issues
+PublisherSupportUrl: https://github.com/TitanHold/chrome2rust/issues
 PackageName: Chrome2Rust
 PackageUrl: https://guap.ca/chrome2rust/
 License: Apache-2.0
-LicenseUrl: https://github.com/adpaolucci/chrome2rust/blob/main/LICENSE
+LicenseUrl: https://github.com/TitanHold/chrome2rust/blob/main/LICENSE
 Copyright: Copyright (c) 2026 adpaolucci
 ShortDescription: 100% pure-Rust native Win32 (WinSafe) and Iced Chrome cache inspector, User Data forensic workstation, CLI, and MCP server.
 Description: >-
@@ -27,7 +27,7 @@ Tags:
   - cli
   - gui
   - mcp
-ReleaseNotesUrl: https://github.com/adpaolucci/chrome2rust/releases/tag/v0.2.2
+ReleaseNotesUrl: https://github.com/TitanHold/chrome2rust/releases/tag/v0.2.2
 Documentations:
   - DocumentLabel: Project Hub & Documentation
     DocumentUrl: https://guap.ca/chrome2rust/

@@ -3,7 +3,7 @@
 name: chrome2rust-mcp
 version: "0.2.2"
 description: "High-fidelity Google Chrome cache inspection & User Data forensic suite in 100% pure Rust with stdio Model Context Protocol (MCP) server for AI agents"
-repository: "https://github.com/adpaolucci/chrome2rust"
+repository: "https://github.com/TitanHold/chrome2rust"
 license: "Apache-2.0"
 
 entrypoint:

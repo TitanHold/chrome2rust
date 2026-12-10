@@ -1,9 +1,9 @@
 # `chrome2rust` — High-Fidelity Google Chrome Cache Inspector & User Data Forensic Suite in Pure Rust
 
-Part of the **GUAP** Ecosystem (`guap.ca`) • [**Project Hub & Web Documentation: https://guap.ca/chrome2rust/**](https://guap.ca/chrome2rust/) • [**Project Wiki**](https://github.com/adpaolucci/chrome2rust/wiki)
+Part of the **GUAP** Ecosystem (`guap.ca`) • [**Project Hub & Web Documentation: https://guap.ca/chrome2rust/**](https://guap.ca/chrome2rust/) • [**Project Wiki**](https://github.com/TitanHold/chrome2rust/wiki)
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
-[![CI](https://github.com/adpaolucci/chrome2rust/actions/workflows/ci.yml/badge.svg)](https://github.com/adpaolucci/chrome2rust/actions/workflows/ci.yml)
+[![CI](https://github.com/TitanHold/chrome2rust/actions/workflows/ci.yml/badge.svg)](https://github.com/TitanHold/chrome2rust/actions/workflows/ci.yml)
 [![Rust: 2024](https://img.shields.io/badge/Rust-2024%20(1.89%2B)-orange.svg)](Cargo.toml)
 [![Forensics: Read-Only](https://img.shields.io/badge/Forensics-Read--Only%20Snapshots-success.svg)](crates/chrome2rust-forensics)
 [![Architecture: 8 Crates](https://img.shields.io/badge/Workspace-8%20Crates-emerald.svg)](Cargo.toml)
@@ -60,10 +60,10 @@ Self-contained native executables with **zero external runtime dependencies** ar
 
 | Platform | Target Architecture | Distribution Package | Included Binaries |
 | :--- | :--- | :--- | :--- |
-| **Windows (64-bit)** | `x86_64-pc-windows-msvc` | [**`chrome2rust-x86_64-pc-windows-msvc.zip`**](https://github.com/adpaolucci/chrome2rust/releases/latest/download/chrome2rust-x86_64-pc-windows-msvc.zip) | `chrome2rust.exe`, `chrome2rust-win32.exe`, `chrome2rust-iced.exe`, `chrome2rust-mcp.exe` |
-| **Linux (64-bit)** | `x86_64-unknown-linux-gnu` | [**`chrome2rust-x86_64-unknown-linux-gnu.tar.gz`**](https://github.com/adpaolucci/chrome2rust/releases/latest/download/chrome2rust-x86_64-unknown-linux-gnu.tar.gz) | `chrome2rust`, `chrome2rust-iced`, `chrome2rust-mcp` |
-| **macOS Apple Silicon** | `aarch64-apple-darwin` (M1–M4) | [**`chrome2rust-aarch64-apple-darwin.tar.gz`**](https://github.com/adpaolucci/chrome2rust/releases/latest/download/chrome2rust-aarch64-apple-darwin.tar.gz) | `chrome2rust`, `chrome2rust-iced`, `chrome2rust-mcp` |
-| **macOS Intel** | `x86_64-apple-darwin` | [**`chrome2rust-x86_64-apple-darwin.tar.gz`**](https://github.com/adpaolucci/chrome2rust/releases/latest/download/chrome2rust-x86_64-apple-darwin.tar.gz) | `chrome2rust`, `chrome2rust-iced`, `chrome2rust-mcp` |
+| **Windows (64-bit)** | `x86_64-pc-windows-msvc` | [**`chrome2rust-x86_64-pc-windows-msvc.zip`**](https://github.com/TitanHold/chrome2rust/releases/latest/download/chrome2rust-x86_64-pc-windows-msvc.zip) | `chrome2rust.exe`, `chrome2rust-win32.exe`, `chrome2rust-iced.exe`, `chrome2rust-mcp.exe` |
+| **Linux (64-bit)** | `x86_64-unknown-linux-gnu` | [**`chrome2rust-x86_64-unknown-linux-gnu.tar.gz`**](https://github.com/TitanHold/chrome2rust/releases/latest/download/chrome2rust-x86_64-unknown-linux-gnu.tar.gz) | `chrome2rust`, `chrome2rust-iced`, `chrome2rust-mcp` |
+| **macOS Apple Silicon** | `aarch64-apple-darwin` (M1–M4) | [**`chrome2rust-aarch64-apple-darwin.tar.gz`**](https://github.com/TitanHold/chrome2rust/releases/latest/download/chrome2rust-aarch64-apple-darwin.tar.gz) | `chrome2rust`, `chrome2rust-iced`, `chrome2rust-mcp` |
+| **macOS Intel** | `x86_64-apple-darwin` | [**`chrome2rust-x86_64-apple-darwin.tar.gz`**](https://github.com/TitanHold/chrome2rust/releases/latest/download/chrome2rust-x86_64-apple-darwin.tar.gz) | `chrome2rust`, `chrome2rust-iced`, `chrome2rust-mcp` |
 
 > Every release archive includes cryptographic `SHA256SUMS.txt` checksums alongside `chrome2rust` (CLI), `chrome2rust-win32` (Windows Native Win32 Console), `chrome2rust-iced` (Cross-Platform Iced Console), and `chrome2rust-mcp` (MCP server).
 
@@ -285,7 +285,7 @@ Client configuration ([`mcp.json`](mcp.json)):
 - [SECURITY.md](SECURITY.md)
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - [CHANGELOG.md](CHANGELOG.md)
-- [**Project Wiki**](https://github.com/adpaolucci/chrome2rust/wiki) ([Multi-Browser & Media Carving](https://github.com/adpaolucci/chrome2rust/wiki/Multi-Browser-and-Media-Carving), [CLI Reference](https://github.com/adpaolucci/chrome2rust/wiki/CLI-Reference), [MCP Server Guide](https://github.com/adpaolucci/chrome2rust/wiki/MCP-Server-Guide))
+- [**Project Wiki**](https://github.com/TitanHold/chrome2rust/wiki) ([Multi-Browser & Media Carving](https://github.com/TitanHold/chrome2rust/wiki/Multi-Browser-and-Media-Carving), [CLI Reference](https://github.com/TitanHold/chrome2rust/wiki/CLI-Reference), [MCP Server Guide](https://github.com/TitanHold/chrome2rust/wiki/MCP-Server-Guide))
 
 ---
 
