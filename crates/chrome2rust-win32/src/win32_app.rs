@@ -1170,6 +1170,7 @@ pub fn run(launch: LaunchArgs) -> anyhow::Result<()> {
 
 impl Win32App {
     fn select_tab_index(&self, idx: u32) {
+        // SAFETY: `self.tab.hwnd()` is a live `SysTabControl32` window handle; `TCM_SETCURSEL` takes an integer index.
         unsafe {
             self.tab.hwnd().SendMessage(msg::TcmSetCurSel { index: idx });
         }
@@ -1186,6 +1187,7 @@ impl Win32App {
             && let Ok(tab_rc) = self.tab.hwnd().GetWindowRect()
             && let Ok(mut rc) = self.wnd.hwnd().ScreenToClientRc(tab_rc)
         {
+            // SAFETY: `self.tab.hwnd()` is a live `SysTabControl32` control and `&mut rc` references a valid stack `RECT`.
             unsafe {
                 self.tab.hwnd().SendMessage(msg::TcmAdjustRect {
                     display_rect: false,
@@ -2111,6 +2113,7 @@ impl Win32App {
             if count == 0 {
                 break;
             }
+            // SAFETY: `self.browser_pg.list.hwnd()` is a live `SysListView32` handle; `LVM_DELETECOLUMN` takes an integer index.
             if unsafe {
                 self.browser_pg
                     .list
