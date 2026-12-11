@@ -20,10 +20,10 @@ Installed portable command aliases: `chrome2rust`, `chrome2rust-win32`, `chrome2
 
 ## 2. Homebrew (`macOS` & `Linux`)
 
-Copy `packaging/homebrew/chrome2rust.rb` into `Formula/chrome2rust.rb` of a tap repository (e.g., `adpaolucci/homebrew-tap`):
+Copy `packaging/homebrew/chrome2rust.rb` into `Formula/chrome2rust.rb` of a tap repository (e.g., `TitanHold/homebrew-tap`):
 
 ```bash
-brew install adpaolucci/tap/chrome2rust
+brew install TitanHold/tap/chrome2rust
 # Or test locally directly from file:
 brew install --formula ./packaging/homebrew/chrome2rust.rb
 brew test chrome2rust
