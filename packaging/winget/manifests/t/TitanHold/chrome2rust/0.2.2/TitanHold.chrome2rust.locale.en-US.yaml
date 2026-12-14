@@ -1,16 +1,16 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.9.0.schema.json
 
-PackageIdentifier: adpaolucci.chrome2rust
+PackageIdentifier: TitanHold.chrome2rust
 PackageVersion: 0.2.2
 PackageLocale: en-US
-Publisher: adpaolucci
+Publisher: TitanHold
 PublisherUrl: https://github.com/TitanHold
 PublisherSupportUrl: https://github.com/TitanHold/chrome2rust/issues
 PackageName: Chrome2Rust
 PackageUrl: https://guap.ca/chrome2rust/
 License: Apache-2.0
 LicenseUrl: https://github.com/TitanHold/chrome2rust/blob/main/LICENSE
-Copyright: Copyright (c) 2026 adpaolucci
+Copyright: Copyright (c) 2026 TitanHold
 ShortDescription: 100% pure-Rust native Win32 (WinSafe) and Iced Chrome cache inspector, User Data forensic workstation, CLI, and MCP server.
 Description: >-
   chrome2rust is a pure-Rust read-only Google Chrome and Chromium HTTP cache inspector (Simple Cache & Blockfile)

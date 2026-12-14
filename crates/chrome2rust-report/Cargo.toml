@@ -9,6 +9,9 @@ repository.workspace = true
 publish = false
 description = "Self-contained HTML, JSON, Markdown, and chain-of-custody forensic report generators for chrome2rust"
 
+[lints]
+workspace = true
+
 [dependencies]
 chrome2rust-core.workspace = true
 chrome2rust-cache.workspace = true

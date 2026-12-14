@@ -11,6 +11,7 @@ use chrome2rust_cache::{
 };
 use chrome2rust_core::crypto::CryptoOptions;
 use chrome2rust_core::discovery::{DiscoveredBrowser, discover_local_browsers};
+use chrome2rust_core::mode::{OperatingMode, authorize_admin_delete};
 use chrome2rust_forensics::custody::{CustodyManifest, generate_custody_manifest, write_custody_manifest};
 use chrome2rust_forensics::findings::FindingSeverity;
 use chrome2rust_forensics::providers::build_browser_tool_providers;
@@ -69,6 +70,7 @@ pub struct CustodyDialogState {
 }
 
 pub struct App {
+    pub operating_mode: OperatingMode,
     pub path_input: String,
     pub discovered_browsers: Vec<DiscoveredBrowser>,
     pub report: Option<UserDataReport>,
@@ -131,6 +133,7 @@ impl App {
             .unwrap_or_default();
 
         let mut app = Self {
+            operating_mode: initial.mode,
             path_input,
             discovered_browsers: browsers,
             report: None,
@@ -207,10 +210,15 @@ impl App {
     }
 
     pub fn title(&self) -> String {
-        if self.is_loading {
-            "Chrome2Rust Management Console (Scanning...)".to_string()
+        let base = if self.operating_mode.is_admin() {
+            "[ADMIN / MAINTENANCE - WRITE ENABLED] Chrome2Rust Console"
         } else {
-            "Chrome2Rust Management Console (Iced Cross-Platform)".to_string()
+            "Chrome2Rust Management Console (Read-Only Forensics)"
+        };
+        if self.is_loading {
+            format!("{base} (Scanning...)")
+        } else {
+            base.to_string()
         }
     }
 
@@ -770,6 +778,12 @@ impl App {
 
             Message::SaveReport(fmt) => self.trigger_report_save(fmt),
             Message::OpenModal(m) => {
+                if m == ActiveModal::ConfirmDelete && !self.operating_mode.is_admin() {
+                    if let Err(err) = authorize_admin_delete(self.operating_mode) {
+                        self.status_message = err.to_string();
+                    }
+                    return Task::none();
+                }
                 if m == ActiveModal::ExtractCache {
                     self.extract_dlg.only_selected = !self.selected_rows.is_empty();
                 }
@@ -886,9 +900,41 @@ impl App {
                 self.active_cache_columns = CacheColumn::default_columns();
             }
 
+            Message::RequestToggleOperatingMode => {
+                if self.operating_mode.is_admin() {
+                    self.operating_mode = OperatingMode::Forensics;
+                    if self.active_modal == ActiveModal::ConfirmDelete {
+                        self.active_modal = ActiveModal::None;
+                    }
+                    self.status_message = "Returned to strictly read-only Forensics mode.".to_string();
+                } else {
+                    self.active_modal = ActiveModal::ConfirmAdminMode;
+                }
+            }
+            Message::ConfirmEnterAdminMode => {
+                self.operating_mode = OperatingMode::Admin;
+                self.active_modal = ActiveModal::None;
+                self.status_message =
+                    "WARNING: Admin / Maintenance mode enabled (standalone cache deletion unlocked).".to_string();
+            }
+            Message::ReturnToForensicsMode => {
+                self.operating_mode = OperatingMode::Forensics;
+                if self.active_modal == ActiveModal::ConfirmDelete {
+                    self.active_modal = ActiveModal::None;
+                }
+                self.status_message = "Returned to strictly read-only Forensics mode.".to_string();
+            }
             Message::ConfirmDeleteSelected => {
+                let cap = match authorize_admin_delete(self.operating_mode) {
+                    Ok(cap) => cap,
+                    Err(err) => {
+                        self.active_modal = ActiveModal::None;
+                        self.status_message = err.to_string();
+                        return Task::none();
+                    }
+                };
                 let refs = self.selected_or_filtered_entries(true);
-                let (deleted, skipped) = delete_cache_entries(&refs);
+                let (deleted, skipped) = delete_cache_entries(&refs, &cap);
                 self.active_modal = ActiveModal::None;
                 self.status_message = format!("Deleted {deleted} cache files ({} skipped).", skipped.len());
                 let _ = self.start_load_from_input();
@@ -958,7 +1004,33 @@ impl App {
 
         let status_bar = self.view_status_bar();
 
-        let main_layout = column![top_toolbar, rule::horizontal(1), body, rule::horizontal(1), status_bar,]
+        let mut layout_col = column![top_toolbar, rule::horizontal(1)];
+        if self.operating_mode.is_admin() {
+            let banner = container(
+                row![
+                    text("ADMIN / MAINTENANCE MODE ACTIVE — Standalone cache file deletion is enabled. Do not use on forensic evidence.")
+                        .size(12)
+                        .color(Color::WHITE)
+                        .width(Length::Fill),
+                    button(text("Return to Forensics (Read-Only)").size(11))
+                        .on_press(Message::ReturnToForensicsMode)
+                        .style(button::secondary),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            )
+            .padding([6, 10])
+            .width(Length::Fill)
+            .style(|_| container::Style {
+                background: Some(Color::from_rgb(0.72, 0.14, 0.14).into()),
+                ..Default::default()
+            });
+            layout_col = layout_col.push(banner).push(rule::horizontal(1));
+        }
+        let main_layout = layout_col
+            .push(body)
+            .push(rule::horizontal(1))
+            .push(status_bar)
             .width(Length::Fill)
             .height(Length::Fill);
 
@@ -1041,6 +1113,20 @@ impl App {
             button(text(if self.dark_mode { "Light" } else { "Dark" }).size(12))
                 .on_press(Message::ToggleDarkMode)
                 .style(button::secondary),
+            button(
+                text(if self.operating_mode.is_admin() {
+                    "Mode: ADMIN"
+                } else {
+                    "Mode: Forensics"
+                })
+                .size(12),
+            )
+            .on_press(Message::RequestToggleOperatingMode)
+            .style(if self.operating_mode.is_admin() {
+                button::danger
+            } else {
+                button::secondary
+            }),
         ]
         .spacing(5)
         .align_y(Alignment::Center);
@@ -1075,7 +1161,11 @@ impl App {
             vsep(),
             text(cache_seg).size(12),
             vsep(),
-            text("Iced 0.14 (wgpu + tiny-skia fallback) | Read-Only").size(12),
+            text(format!(
+                "Iced 0.14 (wgpu + tiny-skia fallback) | {}",
+                self.operating_mode.status_label()
+            ))
+            .size(12),
             space::horizontal().width(Length::Fixed(4.0)),
         ]
         .spacing(10)

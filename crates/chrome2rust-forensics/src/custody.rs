@@ -152,6 +152,21 @@ pub fn generate_custody_manifest(target: &Path) -> std::io::Result<CustodyManife
     })
 }
 
+fn neutralize_csv_formula(cell: &str) -> String {
+    let first = cell.as_bytes().first().copied();
+    let trimmed_first = cell
+        .trim_start_matches([' ', '\t', '\r', '\n'])
+        .as_bytes()
+        .first()
+        .copied();
+    let is_formula_start = |b: Option<u8>| matches!(b, Some(b'=' | b'+' | b'-' | b'@' | b'\t' | b'\r'));
+    if is_formula_start(first) || is_formula_start(trimmed_first) {
+        format!("'{cell}")
+    } else {
+        cell.to_string()
+    }
+}
+
 pub fn write_custody_manifest(manifest: &CustodyManifest, dest: &Path) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)?;
@@ -165,11 +180,11 @@ pub fn write_custody_manifest(manifest: &CustodyManifest, dest: &Path) -> Result
         wtr.write_record(["Category", "Relative_Path", "Size_Bytes", "SHA256", "Merkle_Root"])?;
         for a in &manifest.artifacts {
             wtr.write_record([
-                &a.category,
-                &a.relative_path,
-                &a.size_bytes.to_string(),
-                &a.sha256,
-                &manifest.merkle_root_sha256,
+                neutralize_csv_formula(&a.category),
+                neutralize_csv_formula(&a.relative_path),
+                a.size_bytes.to_string(),
+                neutralize_csv_formula(&a.sha256),
+                neutralize_csv_formula(&manifest.merkle_root_sha256),
             ])?;
         }
         wtr.flush()?;
@@ -177,4 +192,53 @@ pub fn write_custody_manifest(manifest: &CustodyManifest, dest: &Path) -> Result
         std::fs::write(dest, serde_json::to_string_pretty(manifest)?)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[test]
+    fn neutralizes_csv_formula_characters_and_leading_whitespace_variants() {
+        for raw in [
+            "=cmd|' /C calc'!A0",
+            "+1+1",
+            "-2+3",
+            "@SUM(1,2)",
+            "\t=1",
+            "\r=1",
+            "   =HYPERLINK()",
+        ] {
+            let safe = neutralize_csv_formula(raw);
+            assert!(
+                safe.starts_with('\''),
+                "expected formula prefix neutralization for {raw:?}, got {safe:?}"
+            );
+        }
+        assert_eq!(neutralize_csv_formula("Default/History"), "Default/History");
+
+        let tmp = TempDir::new().unwrap();
+        let csv_path = tmp.path().join("custody.csv");
+        let manifest = CustodyManifest {
+            generated_at: Utc::now(),
+            tool_version: "0.2.2".to_string(),
+            target_path: "evidence".to_string(),
+            artifact_count: 1,
+            total_bytes: 12,
+            merkle_root_sha256: "a".repeat(64),
+            artifacts: vec![ArtifactDigestRecord {
+                relative_path: " =cmd|' /C calc'!A0".to_string(),
+                size_bytes: 12,
+                sha256: "b".repeat(64),
+                category: "Other".to_string(),
+            }],
+        };
+        write_custody_manifest(&manifest, &csv_path).unwrap();
+        let body = std::fs::read_to_string(&csv_path).unwrap();
+        assert!(
+            body.contains("' =cmd|' /C calc'!A0"),
+            "CSV missing neutralized cell: {body}"
+        );
+    }
 }

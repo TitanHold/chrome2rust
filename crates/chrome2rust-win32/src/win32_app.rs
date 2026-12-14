@@ -48,6 +48,7 @@ const IDM_PREVIEW_HEX: u16 = 4034;
 const IDM_TOGGLE_DETECTED_EXT: u16 = 4035;
 const IDM_TOGGLE_WEBSITE_DIRS: u16 = 4036;
 const IDM_TOGGLE_PEANUTS: u16 = 4037;
+const IDM_TOGGLE_ADMIN_MODE: u16 = 4038;
 
 const IDM_CUSTODY_AUDIT: u16 = 4040;
 const IDM_TAB_BASE: u16 = 4050;
@@ -676,6 +677,7 @@ struct Win32App {
     btn_extract: gui::Button,
     btn_export: gui::Button,
     btn_custody: gui::Button,
+    btn_mode: gui::Button,
 
     tab: gui::Tab,
     tab_pages: Vec<gui::TabPage>,
@@ -721,33 +723,42 @@ pub fn run(launch: LaunchArgs) -> anyhow::Result<()> {
 
     // Row 1: Target Path & Quick Actions
     lbl(&wnd, "Target:", 10, 12, 48);
-    let target_edit = edit(&wnd, 60, 9, 430, 22, (gui::Horz::Resize, gui::Vert::None));
-    let btn_browse = btn(&wnd, "Browse...", 496, 8, 76, 24, (gui::Horz::Repos, gui::Vert::None));
+    let target_edit = edit(&wnd, 60, 9, 320, 22, (gui::Horz::Resize, gui::Vert::None));
+    let btn_browse = btn(&wnd, "Browse...", 386, 8, 76, 24, (gui::Horz::Repos, gui::Vert::None));
     let btn_load = btn(
         &wnd,
         "Load / Refresh",
-        576,
+        466,
         8,
-        102,
+        100,
         24,
         (gui::Horz::Repos, gui::Vert::None),
     );
-    let btn_extract = btn(&wnd, "Extract...", 684, 8, 78, 24, (gui::Horz::Repos, gui::Vert::None));
+    let btn_extract = btn(&wnd, "Extract...", 570, 8, 74, 24, (gui::Horz::Repos, gui::Vert::None));
     let btn_export = btn(
         &wnd,
         "Export Table...",
-        766,
+        648,
         8,
-        92,
+        90,
         24,
         (gui::Horz::Repos, gui::Vert::None),
     );
     let btn_custody = btn(
         &wnd,
         "Custody Audit...",
-        862,
+        742,
         8,
-        112,
+        106,
+        24,
+        (gui::Horz::Repos, gui::Vert::None),
+    );
+    let btn_mode = btn(
+        &wnd,
+        "Mode: Forensics (RO)",
+        852,
+        8,
+        150,
         24,
         (gui::Horz::Repos, gui::Vert::None),
     );
@@ -933,6 +944,7 @@ pub fn run(launch: LaunchArgs) -> anyhow::Result<()> {
         btn_extract,
         btn_export,
         btn_custody,
+        btn_mode,
         tab,
         tab_pages,
         cache_pg,
@@ -1027,7 +1039,28 @@ impl Win32App {
             format_bytes(vis_bytes)
         );
         let _ = self.status_bar.parts().get(2).set_text(&cache_seg);
-        let _ = self.status_bar.parts().get(3).set_text("100% Pure Rust - Native Win32");
+        let mode_seg = format!("Win32 | {}", st.operating_mode.status_label());
+        let _ = self.status_bar.parts().get(3).set_text(&mode_seg);
+    }
+
+    fn apply_operating_mode_ui(&self, mode: chrome2rust_core::mode::OperatingMode) {
+        let is_admin = mode.is_admin();
+        let _ = self.cache_pg.btn_delete.hwnd().EnableWindow(is_admin);
+        let btn_label = if is_admin {
+            "ADMIN MODE (Write)"
+        } else {
+            "Mode: Forensics (RO)"
+        };
+        let _ = self.btn_mode.hwnd().SetWindowText(btn_label);
+        let title = if is_admin {
+            "[ADMIN / MAINTENANCE - WRITE ENABLED] Chrome2Rust (Native Win32)"
+        } else {
+            "Chrome2Rust Forensic Workstation (Native Win32 — Read-Only)"
+        };
+        let _ = self.wnd.hwnd().SetWindowText(title);
+        if let Some(menu) = self.wnd.hwnd().GetMenu() {
+            let _ = menu.EnableMenuItem(w::IdPos::Id(IDM_DELETE_CACHE), is_admin);
+        }
     }
 
     fn refresh_profile_combo(&self) {

@@ -78,7 +78,10 @@ pub fn view_cache_list(app: &App) -> Element<'_, Message> {
             .on_press(Message::CopySelectedRowsTsv)
             .style(button::secondary),
         button(text("Delete Sel...").size(11))
-            .on_press_maybe((!app.selected_rows.is_empty()).then_some(Message::OpenModal(ActiveModal::ConfirmDelete)))
+            .on_press_maybe(
+                (app.operating_mode.is_admin() && !app.selected_rows.is_empty())
+                    .then_some(Message::OpenModal(ActiveModal::ConfirmDelete)),
+            )
             .style(button::danger),
     ]
     .spacing(8)

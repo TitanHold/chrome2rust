@@ -16,6 +16,7 @@ use chrome2rust_core::discovery::{
     ArtifactFormat, ArtifactSniffer, DiscoveredBrowser, TargetKind, discover_local_browsers, resolve_target_path,
 };
 use chrome2rust_core::logging::init_logging;
+use chrome2rust_core::mode::{OperatingMode, authorize_admin_delete};
 use chrome2rust_core::time::{format_local_opt, format_utc_opt, parse_relative_duration, parse_user_datetime};
 use chrome2rust_forensics::custody::{generate_custody_manifest, write_custody_manifest};
 use chrome2rust_forensics::findings::FindingSeverity;
@@ -46,13 +47,28 @@ pub fn init_signal_handler() {
     });
 }
 
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CliOperatingMode {
+    Forensics,
+    Admin,
+}
+
+impl From<CliOperatingMode> for OperatingMode {
+    fn from(value: CliOperatingMode) -> Self {
+        match value {
+            CliOperatingMode::Forensics => OperatingMode::Forensics,
+            CliOperatingMode::Admin => OperatingMode::Admin,
+        }
+    }
+}
+
 #[derive(Parser, Debug)]
 #[command(
     name = "chrome2rust",
     author = "Chrome2Rust Contributors",
     version,
     about = "Universal high-performance Google Chrome HTTP cache inspector and User Data forensic suite in 100% pure Rust",
-    long_about = "Analyze Google Chrome / Chromium HTTP caches (Simple Cache & Blockfile) and complete User Data directories in pure Rust.\n\nInvoke without arguments or run `chrome2rust gui` to launch the native desktop forensic console (`chrome2rust-win32` on Windows, `chrome2rust-iced` on Linux/macOS or via `--iced`)."
+    long_about = "Analyze Google Chrome / Chromium HTTP caches (Simple Cache & Blockfile) and complete User Data directories in pure Rust.\n\nDefaults to strictly read-only Forensics mode; pass `--mode admin` (or `--maintenance`) to enable standalone cache deletion. Invoke without arguments or run `chrome2rust gui` to launch the native desktop forensic console (`chrome2rust-win32` on Windows, `chrome2rust-iced` on Linux/macOS or via `--iced`)."
 )]
 pub struct Cli {
     /// Logging verbosity level (error, warn, info, debug, trace)
@@ -71,8 +87,26 @@ pub struct Cli {
     #[arg(long, global = true, alias = "browse")]
     pub pick: bool,
 
+    /// Operating mode: strictly read-only `forensics` (default) or opt-in `admin` maintenance mode
+    #[arg(long, global = true, value_enum, default_value_t = CliOperatingMode::Forensics)]
+    pub mode: CliOperatingMode,
+
+    /// Shorthand for `--mode admin` (explicit opt-in to Admin/Maintenance mode for cache deletion)
+    #[arg(long, global = true)]
+    pub maintenance: bool,
+
     #[command(subcommand)]
     pub command: Option<Commands>,
+}
+
+impl Cli {
+    pub fn effective_mode(&self) -> OperatingMode {
+        if self.maintenance {
+            OperatingMode::Admin
+        } else {
+            self.mode.into()
+        }
+    }
 }
 
 #[derive(Subcommand, Debug)]
@@ -523,6 +557,7 @@ fn main() -> Result<()> {
     }
 
     let pick = cli.pick;
+    let mode = cli.effective_mode();
     let audit_manifest = cli.audit_manifest.clone();
 
     match cli.command.unwrap_or(Commands::Gui(GuiArgs::default())) {
@@ -532,13 +567,13 @@ fn main() -> Result<()> {
             CacheSubcommand::List(args) => cmd_cache_list(args, pick, audit_manifest.as_deref()),
             CacheSubcommand::Extract(args) => cmd_cache_extract(args, pick, audit_manifest.as_deref()),
             CacheSubcommand::Inspect(args) => cmd_cache_inspect(args, pick),
-            CacheSubcommand::Delete(args) => cmd_cache_delete(args, pick),
+            CacheSubcommand::Delete(args) => cmd_cache_delete(args, pick, mode),
         },
         Commands::Analyze(args) => cmd_analyze(args, pick, audit_manifest.as_deref()),
         Commands::Report(args) => cmd_report(args, pick, audit_manifest.as_deref()),
         Commands::Custody(args) => cmd_custody(args, pick),
         Commands::Pick(args) => cmd_pick(args),
-        Commands::Gui(args) => cmd_gui(args, pick),
+        Commands::Gui(args) => cmd_gui(args, pick, mode),
         Commands::Mcp(args) => cmd_mcp(args),
         Commands::Fx { action } => tools_cmd::run_fx(action, audit_manifest.as_deref()),
         Commands::Opera { action } => tools_cmd::run_opera(action, audit_manifest.as_deref()),
@@ -1135,7 +1170,8 @@ fn cmd_cache_inspect(args: CacheInspectArgs, pick: bool) -> Result<()> {
     Ok(())
 }
 
-fn cmd_cache_delete(args: CacheDeleteArgs, pick: bool) -> Result<()> {
+fn cmd_cache_delete(args: CacheDeleteArgs, pick: bool, mode: OperatingMode) -> Result<()> {
+    let cap = authorize_admin_delete(mode).map_err(|e| anyhow!(e))?;
     let (dirs, _) = resolve_cli_cache_dirs(args.filter_args.path.as_ref(), pick)?;
     let opts = build_cache_scan_options(&args.filter_args, false)?;
     let (entries, _) = load_cache_from_paths(&dirs, &opts);
@@ -1170,7 +1206,7 @@ fn cmd_cache_delete(args: CacheDeleteArgs, pick: bool) -> Result<()> {
     }
 
     let refs: Vec<&CacheEntry> = entries.iter().collect();
-    let (deleted, skipped) = delete_cache_entries(&refs);
+    let (deleted, skipped) = delete_cache_entries(&refs, &cap);
     println!("Deleted {deleted} standalone cache files ({} skipped).", skipped.len());
     for s in skipped.iter().take(20) {
         println!("  Skipped: {s}");
@@ -1339,7 +1375,7 @@ fn cmd_pick(args: PickArgs) -> Result<()> {
     Ok(())
 }
 
-fn cmd_gui(args: GuiArgs, pick: bool) -> Result<()> {
+fn cmd_gui(args: GuiArgs, pick: bool, mode: OperatingMode) -> Result<()> {
     let exe_dir = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf));
@@ -1377,6 +1413,9 @@ fn cmd_gui(args: GuiArgs, pick: bool) -> Result<()> {
     }
     for k in &args.keys {
         cmd.arg("--key").arg(k);
+    }
+    if mode.is_admin() {
+        cmd.arg("--mode").arg("admin");
     }
 
     cmd.spawn()

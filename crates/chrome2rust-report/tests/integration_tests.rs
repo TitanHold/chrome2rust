@@ -511,8 +511,10 @@ fn test_cache_export_formats_extraction_and_delete() {
         .join("asset-42.webp");
     assert!(extracted_webp.is_file());
 
-    // Delete one standalone Simple Cache entry
-    let (deleted, skipped) = delete_cache_entries(&[&entries[0]]);
+    // Forensics mode refuses deletion; explicit Admin capability authorizes standalone deletion
+    assert!(chrome2rust_core::authorize_admin_delete(chrome2rust_core::OperatingMode::Forensics).is_err());
+    let cap = chrome2rust_core::authorize_admin_delete(chrome2rust_core::OperatingMode::Admin).unwrap();
+    let (deleted, skipped) = delete_cache_entries(&[&entries[0]], &cap);
     assert_eq!(deleted, 1);
     assert!(skipped.is_empty());
 }

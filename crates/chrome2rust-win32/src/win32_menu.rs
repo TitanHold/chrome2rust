@@ -97,6 +97,10 @@ pub(super) fn build_main_menu() -> w::SysResult<w::HMENU> {
         },
         w::MenuItem::Separator,
         w::MenuItem::Entry {
+            cmd_id: IDM_TOGGLE_ADMIN_MODE,
+            text: "Toggle Admin / Maintenance Mode...",
+        },
+        w::MenuItem::Entry {
             cmd_id: IDM_DELETE_CACHE,
             text: "Delete Selected Standalone Cache File...",
         },

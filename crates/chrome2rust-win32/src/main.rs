@@ -9,6 +9,7 @@ mod win32_dialogs;
 mod win32_state;
 
 use chrome2rust_core::logging::init_logging;
+use chrome2rust_core::mode::OperatingMode;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -18,6 +19,7 @@ pub struct LaunchArgs {
     pub decrypt: bool,
     pub keys: Vec<String>,
     pub pick: bool,
+    pub mode: OperatingMode,
 }
 
 pub fn parse_launch_args_from<I>(args: I) -> LaunchArgs
@@ -30,6 +32,14 @@ where
         match arg.as_str() {
             "--decrypt" => out.decrypt = true,
             "--pick" | "--browse" => out.pick = true,
+            "--maintenance" => out.mode = OperatingMode::Admin,
+            "--mode" => {
+                if let Some(val) = iter.next()
+                    && let Some(parsed) = OperatingMode::parse_str(&val)
+                {
+                    out.mode = parsed;
+                }
+            }
             "--key" => {
                 if let Some(k) = iter.next() {
                     out.keys.push(k);
@@ -37,14 +47,21 @@ where
             }
             "--help" | "-h" => {
                 println!(
-                    "chrome2rust-win32 [PATH] [--pick] [--decrypt] [--key <PASSPHRASE_OR_HEX>]\n\
-                     Launch the native Win32/WinSafe Chrome2Rust Forensic Console."
+                    "chrome2rust-win32 [PATH] [--pick] [--mode <forensics|admin>] [--maintenance] [--decrypt] [--key <PASSPHRASE_OR_HEX>]\n\
+                     Launch the native Win32/WinSafe Chrome2Rust Forensic Console (read-only Forensics mode by default)."
                 );
                 std::process::exit(0);
             }
             "--version" | "-V" => {
                 println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
                 std::process::exit(0);
+            }
+            other if other.starts_with("--mode=") => {
+                if let Some(val) = other.strip_prefix("--mode=")
+                    && let Some(parsed) = OperatingMode::parse_str(val)
+                {
+                    out.mode = parsed;
+                }
             }
             other if !other.starts_with('-') && out.path.is_none() => {
                 out.path = Some(PathBuf::from(other));
@@ -98,5 +115,12 @@ mod tests {
         assert!(parsed.decrypt);
         assert!(parsed.pick);
         assert_eq!(parsed.keys, vec!["secret-pass", "00112233"]);
+        assert_eq!(parsed.mode, OperatingMode::Forensics);
+
+        let admin = parse_launch_args_from(["--mode", "admin"].into_iter().map(str::to_string));
+        assert_eq!(admin.mode, OperatingMode::Admin);
+
+        let maint = parse_launch_args_from(["--maintenance"].into_iter().map(str::to_string));
+        assert_eq!(maint.mode, OperatingMode::Admin);
     }
 }

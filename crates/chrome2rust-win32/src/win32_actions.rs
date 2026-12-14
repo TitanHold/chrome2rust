@@ -309,7 +309,45 @@ impl Win32App {
         }
     }
 
+    fn toggle_operating_mode(&self) {
+        let current = self.state.lock().unwrap().operating_mode;
+        let next = if current.is_admin() {
+            chrome2rust_core::mode::OperatingMode::Forensics
+        } else {
+            let confirm = self.wnd.hwnd().MessageBox(
+                "Switch from strictly read-only Forensics mode to Admin / Maintenance mode?\n\n\
+                 WARNING: Admin / Maintenance mode enables deleting standalone cache files on disk. \
+                 Do not enable Admin mode while examining evidentiary targets.",
+                "Enable Admin / Maintenance Mode",
+                co::MB::YESNO | co::MB::ICONWARNING,
+            );
+            if confirm != Ok(co::DLGID::YES) {
+                return;
+            }
+            chrome2rust_core::mode::OperatingMode::Admin
+        };
+        {
+            let mut st = self.state.lock().unwrap();
+            st.operating_mode = next;
+            st.status_message = if next.is_admin() {
+                "WARNING: Admin / Maintenance mode enabled (standalone cache deletion unlocked).".to_string()
+            } else {
+                "Returned to strictly read-only Forensics mode.".to_string()
+            };
+            self.refresh_status_bar(&st);
+        }
+        self.apply_operating_mode_ui(next);
+    }
+
     fn trigger_delete_selected(&self) {
+        let mode = self.state.lock().unwrap().operating_mode;
+        if let Err(err) = chrome2rust_core::mode::authorize_admin_delete(mode) {
+            let _ = self
+                .wnd
+                .hwnd()
+                .MessageBox(&err.to_string(), "Read-Only Forensics Mode", co::MB::ICONWARNING);
+            return;
+        }
         let sel = self.selected_cache_row_indices();
         if sel.is_empty() {
             let _ = self.wnd.hwnd().MessageBox(
@@ -330,7 +368,7 @@ impl Win32App {
         if confirm != Ok(co::DLGID::YES) {
             return;
         }
-        let (msg, reload_path) = {
+        let (msg, deleted_ok, reload_path) = {
             let mut st = self.state.lock().unwrap();
             let entries: Vec<_> = st
                 .selected_or_filtered_entries(&sel, true)
@@ -338,18 +376,27 @@ impl Win32App {
                 .cloned()
                 .collect();
             let refs: Vec<_> = entries.iter().collect();
-            let msg = st.delete_entries(&refs);
-            let p = if st.path_input.trim().is_empty() {
-                None
-            } else {
-                Some(PathBuf::from(st.path_input.trim()))
-            };
-            (msg, p)
+            match st.delete_entries(&refs) {
+                Ok(msg) => {
+                    let p = if st.path_input.trim().is_empty() {
+                        None
+                    } else {
+                        Some(PathBuf::from(st.path_input.trim()))
+                    };
+                    (msg, true, p)
+                }
+                Err(err) => (err, false, None),
+            }
         };
-        let _ = self
-            .wnd
-            .hwnd()
-            .MessageBox(&msg, "Delete Cache Files", co::MB::ICONINFORMATION);
+        let _ = self.wnd.hwnd().MessageBox(
+            &msg,
+            "Delete Cache Files",
+            if deleted_ok {
+                co::MB::ICONINFORMATION
+            } else {
+                co::MB::ICONWARNING
+            },
+        );
         if let Some(p) = reload_path {
             self.start_load_path(p);
         }
@@ -379,6 +426,8 @@ impl Win32App {
             }
 
             let _ = self2.wnd.hwnd().SetTimer(TIMER_POLL_ID, 100, None);
+            let init_mode = self2.state.lock().unwrap().operating_mode;
+            self2.apply_operating_mode_ui(init_mode);
             self2.refresh_all_views();
             self2.layout_active_tab_page(0);
 
@@ -523,6 +572,13 @@ impl Win32App {
             let app = self.clone();
             self.btn_custody.on().bn_clicked(move || {
                 app.trigger_custody_audit();
+                Ok(())
+            });
+        }
+        {
+            let app = self.clone();
+            self.btn_mode.on().bn_clicked(move || {
+                app.toggle_operating_mode();
                 Ok(())
             });
         }
@@ -973,6 +1029,7 @@ impl Win32App {
                 }
             }),
         );
+        wire_menu(IDM_TOGGLE_ADMIN_MODE, Box::new(|a| a.toggle_operating_mode()));
         wire_menu(IDM_DELETE_CACHE, Box::new(|a| a.trigger_delete_selected()));
         wire_menu(
             IDM_TOGGLE_ZERO,

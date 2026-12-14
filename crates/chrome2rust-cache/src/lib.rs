@@ -707,7 +707,13 @@ pub fn load_cache_from_paths(paths: &[PathBuf], opts: &CacheScanOptions) -> (Vec
 
 /// Deletes standalone cache files (`*_0` Simple Cache files or `f_xxxxxx` Blockfile separate files).
 /// Entries embedded inside shared Blockfile `data_1`/`data_2`/`data_3` containers are skipped.
-pub fn delete_cache_entries(entries: &[&CacheEntry]) -> (usize, Vec<String>) {
+///
+/// Requires an [`chrome2rust_core::AdminDeleteCapability`] issued in Admin/Maintenance mode so
+/// read-only Forensics callers cannot mutate evidence on disk.
+pub fn delete_cache_entries(
+    entries: &[&CacheEntry],
+    _cap: &chrome2rust_core::AdminDeleteCapability,
+) -> (usize, Vec<String>) {
     let mut deleted = 0usize;
     let mut skipped = Vec::new();
     for entry in entries {

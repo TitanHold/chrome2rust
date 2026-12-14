@@ -14,7 +14,60 @@ use guap_table::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::io::Read;
 use std::path::{Path, PathBuf};
+
+/// Hard ceiling (128 MiB) on Opera Presto `dcache4.url` and cached payload file reads.
+pub const MAX_OPERA_PRESTO_READ_BYTES: u64 = 128 * 1024 * 1024;
+
+fn read_bounded_regular_file(path: &Path, root: Option<&Path>, max_bytes: u64) -> std::io::Result<Vec<u8>> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("refusing symlink or non-regular Opera cache file: {}", path.display()),
+        ));
+    }
+    if meta.len() > max_bytes {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!(
+                "Opera cache file {} ({} bytes) exceeds {} byte limit",
+                path.display(),
+                meta.len(),
+                max_bytes
+            ),
+        ));
+    }
+    if let Some(root_dir) = root {
+        let canon_root = std::fs::canonicalize(root_dir)?;
+        let canon_path = std::fs::canonicalize(path)?;
+        if !canon_path.starts_with(&canon_root) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!(
+                    "Opera cache file {} escapes cache root {}",
+                    path.display(),
+                    root_dir.display()
+                ),
+            ));
+        }
+    }
+    let file = std::fs::File::open(path)?;
+    let mut buf = Vec::with_capacity(meta.len().min(max_bytes) as usize);
+    file.take(max_bytes.saturating_add(1)).read_to_end(&mut buf)?;
+    if (buf.len() as u64) > max_bytes {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!(
+                "Opera cache file {} grew beyond {} byte read cap",
+                path.display(),
+                max_bytes
+            ),
+        ));
+    }
+    Ok(buf)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OperaCacheEntry {
@@ -35,6 +88,8 @@ pub struct OperaCacheEntry {
     #[serde(skip)]
     pub disk_path: Option<PathBuf>,
     #[serde(skip)]
+    pub cache_root: Option<PathBuf>,
+    #[serde(skip)]
     pub blink_entry: Option<CacheEntry>,
 }
 
@@ -44,7 +99,7 @@ impl OperaCacheEntry {
             return blink.read_decompressed_payload().unwrap_or_default();
         }
         if let Some(path) = &self.disk_path
-            && let Ok(raw) = std::fs::read(path)
+            && let Ok(raw) = read_bounded_regular_file(path, self.cache_root.as_deref(), MAX_OPERA_PRESTO_READ_BYTES)
         {
             return decompress_payload_for_type(&raw, self.content_encoding.as_deref(), self.content_type.as_deref())
                 .unwrap_or(raw);
@@ -66,23 +121,39 @@ fn sanitize_presto_rel_path(cache_dir: &Path, rel: &str) -> Option<PathBuf> {
     if trimmed.is_empty() {
         return None;
     }
+    let canon_root = std::fs::canonicalize(cache_dir).ok()?;
     let mut out = cache_dir.to_path_buf();
     for comp in Path::new(trimmed).components() {
         if let std::path::Component::Normal(seg) = comp {
             out.push(seg);
+            let step_meta = std::fs::symlink_metadata(&out).ok()?;
+            if step_meta.file_type().is_symlink() {
+                return None;
+            }
         } else {
             return None;
         }
     }
-    if out.is_file() { Some(out) } else { None }
+    let meta = std::fs::symlink_metadata(&out).ok()?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return None;
+    }
+    let canon_out = std::fs::canonicalize(&out).ok()?;
+    if !canon_out.starts_with(&canon_root) {
+        return None;
+    }
+    Some(out)
 }
 
 /// Parses Opera Presto `dcache4.url` binary TLV index in pure safe Rust.
 pub fn parse_presto_dcache4(dcache_path: &Path, compute_hashes: bool) -> Result<Vec<OperaCacheEntry>, ChromeError> {
-    let bytes = std::fs::read(dcache_path).map_err(|e| ChromeError::Io {
-        path: dcache_path.display().to_string(),
-        source: e,
-    })?;
+    let bytes =
+        read_bounded_regular_file(dcache_path, dcache_path.parent(), MAX_OPERA_PRESTO_READ_BYTES).map_err(|e| {
+            ChromeError::Io {
+                path: dcache_path.display().to_string(),
+                source: e,
+            }
+        })?;
     if bytes.len() < 12 {
         return Err(ChromeError::InvalidFormat(
             "dcache4.url shorter than 12-byte header".into(),
@@ -217,7 +288,7 @@ fn parse_presto_record(
     let mut payload_sha256 = None;
 
     if let Some(ref dp) = disk_path
-        && let Ok(raw) = std::fs::read(dp)
+        && let Ok(raw) = read_bounded_regular_file(dp, Some(cache_dir), MAX_OPERA_PRESTO_READ_BYTES)
     {
         let dec =
             decompress_payload_for_type(&raw, content_encoding.as_deref(), content_type.as_deref()).unwrap_or(raw);
@@ -248,6 +319,7 @@ fn parse_presto_record(
         headers,
         payload_sha256,
         disk_path,
+        cache_root: Some(cache_dir.to_path_buf()),
         blink_entry: None,
     })
 }
@@ -354,6 +426,7 @@ pub fn scan_opera_cache(target: Option<&Path>, compute_hashes: bool) -> (Vec<Ope
                 headers: be.headers.clone(),
                 payload_sha256: be.payload_sha256.clone(),
                 disk_path: None,
+                cache_root: None,
                 blink_entry: Some(be),
             });
         }
@@ -493,5 +566,22 @@ mod tests {
         );
         assert_eq!(data.rows[0].cells[6], CellValue::Text("Presto".into()));
         assert_eq!(data.rows[0].raw_bytes.as_deref(), Some(payload.as_slice()));
+    }
+
+    #[test]
+    fn test_opera_presto_rejects_traversal_and_oversized_reads() {
+        let dir = TempDir::new().unwrap();
+        let cache_dir = dir.path().join("cache");
+        std::fs::create_dir_all(&cache_dir).unwrap();
+        let outside = dir.path().join("secret.txt");
+        std::fs::write(&outside, b"top-secret").unwrap();
+
+        assert!(sanitize_presto_rel_path(&cache_dir, "../secret.txt").is_none());
+        assert!(read_bounded_regular_file(&outside, Some(&cache_dir), 1024).is_err());
+
+        let big = cache_dir.join("big.tmp");
+        std::fs::write(&big, vec![b'A'; 64]).unwrap();
+        assert!(read_bounded_regular_file(&big, Some(&cache_dir), 32).is_err());
+        assert_eq!(read_bounded_regular_file(&big, Some(&cache_dir), 64).unwrap().len(), 64);
     }
 }

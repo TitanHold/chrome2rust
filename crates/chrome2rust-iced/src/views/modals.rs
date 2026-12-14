@@ -17,6 +17,7 @@ pub fn view_modal(app: &App) -> Element<'_, Message> {
         ActiveModal::ChooseColumns => view_columns_modal(app),
         ActiveModal::EntryProperties => view_properties_modal(app),
         ActiveModal::ConfirmDelete => view_confirm_delete_modal(app),
+        ActiveModal::ConfirmAdminMode => view_confirm_admin_mode_modal(),
         ActiveModal::CustodyManifest => view_custody_modal(app),
         ActiveModal::About => view_about_modal(app),
     };
@@ -276,6 +277,32 @@ fn view_confirm_delete_modal(app: &App) -> Element<'_, Message> {
                 .on_press(Message::ConfirmDeleteSelected)
                 .style(button::danger),
             button(text("Cancel").size(13))
+                .on_press(Message::CloseModal)
+                .style(button::secondary),
+        ]
+        .spacing(8),
+    ]
+    .spacing(10)
+    .into()
+}
+
+fn view_confirm_admin_mode_modal() -> Element<'static, Message> {
+    column![
+        text("Enable Admin / Maintenance Mode?")
+            .size(17)
+            .color(Color::from_rgb(0.75, 0.14, 0.14)),
+        rule::horizontal(1),
+        text(
+            "You are leaving strictly read-only Forensics mode. Admin / Maintenance mode unlocks \
+             standalone cache file deletion (*_0 and Blockfile f_xxxxxx). Do not enable Admin mode \
+             on live evidentiary targets."
+        )
+        .size(13),
+        row![
+            button(text("Enable Admin Mode").size(13))
+                .on_press(Message::ConfirmEnterAdminMode)
+                .style(button::danger),
+            button(text("Stay in Forensics Mode").size(13))
                 .on_press(Message::CloseModal)
                 .style(button::secondary),
         ]

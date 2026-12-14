@@ -9,6 +9,9 @@ repository.workspace = true
 publish = false
 description = "Google Chrome User Data forensic analyzer, LevelDB/SNSS parsers, timeline engine, findings, and SHA-256 Merkle custody manifests"
 
+[lints]
+workspace = true
+
 [dependencies]
 chrome2rust-core.workspace = true
 chrome2rust-cache.workspace = true

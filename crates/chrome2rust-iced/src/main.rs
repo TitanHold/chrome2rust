@@ -7,6 +7,7 @@ mod views;
 
 use app::App;
 use chrome2rust_core::logging::init_logging;
+use chrome2rust_core::mode::OperatingMode;
 use guap_gui_iced::run_iced_cockpit;
 use guap_table::{GuapShellMode, TableProvidersWorkbenchHost, UiPolicyPosture};
 use std::path::PathBuf;
@@ -18,6 +19,7 @@ pub struct LaunchArgs {
     pub keys: Vec<String>,
     pub pick: bool,
     pub cockpit: bool,
+    pub mode: OperatingMode,
 }
 
 pub fn parse_launch_args_from<I>(args: I) -> LaunchArgs
@@ -31,6 +33,14 @@ where
             "--decrypt" => out.decrypt = true,
             "--pick" | "--browse" => out.pick = true,
             "--cockpit" => out.cockpit = true,
+            "--maintenance" => out.mode = OperatingMode::Admin,
+            "--mode" => {
+                if let Some(val) = iter.next()
+                    && let Some(parsed) = OperatingMode::parse_str(&val)
+                {
+                    out.mode = parsed;
+                }
+            }
             "--key" => {
                 if let Some(k) = iter.next() {
                     out.keys.push(k);
@@ -38,14 +48,21 @@ where
             }
             "--help" | "-h" => {
                 println!(
-                    "chrome2rust-iced [PATH] [--pick] [--decrypt] [--key <PASSPHRASE_OR_HEX>] [--cockpit]\n\
-                     Launch the cross-platform Iced desktop forensic console for chrome2rust (Linux, macOS, Windows)."
+                    "chrome2rust-iced [PATH] [--pick] [--mode <forensics|admin>] [--maintenance] [--decrypt] [--key <PASSPHRASE_OR_HEX>] [--cockpit]\n\
+                     Launch the cross-platform Iced desktop forensic console for chrome2rust (read-only Forensics mode by default)."
                 );
                 std::process::exit(0);
             }
             "--version" | "-V" => {
                 println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
                 std::process::exit(0);
+            }
+            other if other.starts_with("--mode=") => {
+                if let Some(val) = other.strip_prefix("--mode=")
+                    && let Some(parsed) = OperatingMode::parse_str(val)
+                {
+                    out.mode = parsed;
+                }
             }
             other if !other.starts_with('-') && out.path.is_none() => {
                 out.path = Some(PathBuf::from(other));

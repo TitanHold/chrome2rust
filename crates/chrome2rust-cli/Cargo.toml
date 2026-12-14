@@ -9,6 +9,9 @@ repository.workspace = true
 publish = false
 description = "Unified high-performance Chrome cache inspection and User Data forensic workstation CLI in 100% pure Rust"
 
+[lints]
+workspace = true
+
 [[bin]]
 name = "chrome2rust"
 path = "src/main.rs"
