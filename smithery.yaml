@@ -31,3 +31,45 @@ tools:
     description: "Generate standalone HTML, JSON, Markdown, or bundled forensic reports from a Chrome User Data directory."
   - name: chrome2rust_custody
     description: "Compute deterministic SHA-256 hashes and balanced Merkle root over artifacts in a Chrome User Data directory."
+  - name: chrome2rust_fx_cache
+    description: "Inspect Mozilla Firefox cache2 entries (read-only)."
+  - name: chrome2rust_fx_history
+    description: "Query Mozilla Firefox places.sqlite browsing history (read-only)."
+  - name: chrome2rust_fx_cookies
+    description: "Query Mozilla Firefox cookies.sqlite metadata (read-only)."
+  - name: chrome2rust_fx_bookmarks
+    description: "Query Mozilla Firefox places.sqlite bookmarks (read-only)."
+  - name: chrome2rust_fx_downloads
+    description: "Query Mozilla Firefox download history annotations (read-only)."
+  - name: chrome2rust_fx_formhistory
+    description: "Query Mozilla Firefox formhistory.sqlite autofill records (read-only)."
+  - name: chrome2rust_fx_addons
+    description: "Inspect installed Mozilla Firefox extensions from addons.json/extensions.json (read-only)."
+  - name: chrome2rust_fx_sessions
+    description: "Inspect Mozilla Firefox sessionstore LZ4/JSON tabs and windows (read-only)."
+  - name: chrome2rust_opera_cache
+    description: "Inspect Opera Chromium-family HTTP cache entries (read-only)."
+  - name: chrome2rust_opera_history
+    description: "Query Opera browsing history SQLite records (read-only)."
+  - name: chrome2rust_safari_cache
+    description: "Inspect Safari Cache.db HTTP cache entries (read-only)."
+  - name: chrome2rust_safari_history
+    description: "Query Safari History.db browsing history (read-only)."
+  - name: chrome2rust_safari_bookmarks
+    description: "Parse Safari Bookmarks.plist entries (read-only)."
+  - name: chrome2rust_unified_history
+    description: "Cross-browser unified browsing history view across Chromium, Edge, Firefox, Opera, and Safari (read-only)."
+  - name: chrome2rust_unified_downloads
+    description: "Cross-browser unified downloads table across Chromium, Edge, Firefox, Opera, and Safari (read-only)."
+  - name: chrome2rust_unified_addons
+    description: "Cross-browser unified browser extension/addon inventory (read-only)."
+  - name: chrome2rust_unified_bookmarks
+    description: "Cross-browser unified bookmarks inventory (read-only)."
+  - name: chrome2rust_unified_autofill
+    description: "Cross-browser unified autofill metadata view (read-only)."
+  - name: chrome2rust_search_queries
+    description: "Extract search-engine queries across browser history databases (read-only)."
+  - name: chrome2rust_carve_images
+    description: "Inspect and optionally carve cached images from browser caches (disk write via extract_dir is policy-gated)."
+  - name: chrome2rust_carve_video
+    description: "Inspect and optionally carve cached video streams from browser caches (disk write via extract_dir is policy-gated)."
