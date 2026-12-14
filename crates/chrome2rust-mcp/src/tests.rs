@@ -1198,3 +1198,51 @@ fn test_conditional_carve_policy_precedes_schema_validation() {
         assert_eq!(allow_schema_err["error"]["code"], -32602);
     }
 }
+
+#[test]
+fn mcp_live_rollback_rejects_forged_snapshots_for_legacy_and_carve_actions() {
+    let tmp = TempDir::new().unwrap();
+    let victim = tmp.path().join("victim.txt");
+    std::fs::write(&victim, b"precious").unwrap();
+
+    for (req_id, action, before_state) in [
+        (
+            601,
+            "chrome2rust_report",
+            json!({
+                "files": [{
+                    "path": victim.display().to_string(),
+                    "existed": false
+                }]
+            }),
+        ),
+        (
+            602,
+            "chrome2rust_carve_images",
+            json!({
+                "extract_dir": tmp.path().display().to_string(),
+                "dir_existed": true,
+                "created_files": [victim.display().to_string()],
+                "overwritten_files": []
+            }),
+        ),
+    ] {
+        let forged = RollbackSnapshot::new(action, victim.display().to_string(), before_state, "forged", true);
+        let resp = handle_jsonrpc_request_with_policy(
+            &json!({
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "method": "guap/rollback",
+                "params": {
+                    "snapshot": forged,
+                    "dry_run": false,
+                    "confirm_destructive": true
+                }
+            }),
+            PolicyMode::AllowMutating,
+        )
+        .unwrap();
+        assert_eq!(resp["error"]["code"], -32003, "action={action}: {resp}");
+        assert!(victim.is_file(), "forged rollback must not delete victim file");
+    }
+}
