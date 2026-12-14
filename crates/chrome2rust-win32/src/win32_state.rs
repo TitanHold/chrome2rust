@@ -6,6 +6,7 @@ use chrome2rust_cache::{
 };
 use chrome2rust_core::crypto::CryptoOptions;
 use chrome2rust_core::discovery::{DiscoveredBrowser, discover_local_browsers};
+use chrome2rust_core::mode::{OperatingMode, authorize_admin_delete};
 use chrome2rust_core::time::format_local_opt;
 use chrome2rust_forensics::custody::{CustodyManifest, generate_custody_manifest, write_custody_manifest};
 use chrome2rust_forensics::findings::FindingSeverity;
@@ -117,6 +118,7 @@ pub struct PollOutcome {
 }
 
 pub struct Win32State {
+    pub operating_mode: OperatingMode,
     pub path_input: String,
     pub discovered_browsers: Vec<DiscoveredBrowser>,
     pub report: Option<UserDataReport>,
@@ -177,6 +179,7 @@ impl Win32State {
             .unwrap_or_default();
 
         Self {
+            operating_mode: initial.mode,
             path_input,
             discovered_browsers: browsers,
             report: None,
@@ -673,11 +676,16 @@ impl Win32State {
         }
     }
 
-    pub fn delete_entries(&mut self, entries: &[&CacheEntry]) -> String {
-        let (deleted, skipped) = delete_cache_entries(entries);
+    pub fn delete_entries(&mut self, entries: &[&CacheEntry]) -> Result<String, String> {
+        let cap = authorize_admin_delete(self.operating_mode).map_err(|err| {
+            let msg = err.to_string();
+            self.status_message = msg.clone();
+            msg
+        })?;
+        let (deleted, skipped) = delete_cache_entries(entries, &cap);
         let msg = format!("Deleted {deleted} standalone cache files ({} skipped).", skipped.len());
         self.status_message = msg.clone();
-        msg
+        Ok(msg)
     }
 
     pub fn write_forensic_report(&mut self, dest: &Path, format: ReportFormat) -> Result<String, String> {
@@ -765,10 +773,12 @@ mod tests {
 
     #[test]
     fn startup_does_not_force_default_directory_when_no_path_given() {
-        let state = Win32State::new(&crate::LaunchArgs::default());
+        let mut state = Win32State::new(&crate::LaunchArgs::default());
         assert!(state.initial_load_path.is_none());
         assert!(state.path_input.is_empty());
         assert!(!state.is_loading);
+        assert_eq!(state.operating_mode, OperatingMode::Forensics);
+        assert!(state.delete_entries(&[]).is_err());
     }
 
     #[test]

@@ -24,6 +24,9 @@ description = "100% pure-Rust native Win32 (WinSafe) & cross-platform Iced Googl
 keywords = ["chrome", "forensics", "cache", "mcp", "merkle"]
 categories = ["command-line-utilities", "gui", "development-tools"]
 
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
+
 [workspace.dependencies]
 chrome2rust-core = { path = "crates/chrome2rust-core" }
 chrome2rust-cache = { path = "crates/chrome2rust-cache" }

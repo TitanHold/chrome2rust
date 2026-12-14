@@ -272,9 +272,26 @@ fn test_cli_cache_analyze_report_sniff_and_custody() {
     assert!(rep_out.path().join("forensic_report.json").is_file());
     assert!(rep_out.path().join("forensic_report.md").is_file());
 
-    // 9. cache delete dry-run vs --yes
-    let dry = bin()
+    // 9. cache delete refused in default Forensics mode; allowed with --mode admin / --maintenance
+    let refused_ro = bin()
         .args(["cache", "delete"])
+        .arg(ud)
+        .args(["--url", "empty.txt", "--yes"])
+        .output()
+        .unwrap();
+    assert!(
+        !refused_ro.status.success(),
+        "default Forensics mode must refuse cache delete"
+    );
+    assert!(
+        String::from_utf8_lossy(&refused_ro.stderr).contains("--mode admin"),
+        "expected Forensics mode refusal message, got: {}",
+        String::from_utf8_lossy(&refused_ro.stderr)
+    );
+    assert!(ud.join("Default/Cache/Cache_Data/eeeeffff00001111_0").exists());
+
+    let dry = bin()
+        .args(["--mode", "admin", "cache", "delete"])
         .arg(ud)
         .args(["--url", "empty.txt"])
         .output()
@@ -284,7 +301,7 @@ fn test_cli_cache_analyze_report_sniff_and_custody() {
     assert!(ud.join("Default/Cache/Cache_Data/eeeeffff00001111_0").exists());
 
     let real_del = bin()
-        .args(["cache", "delete"])
+        .args(["--maintenance", "cache", "delete"])
         .arg(ud)
         .args(["--url", "empty.txt", "--yes"])
         .output()

@@ -9,6 +9,9 @@ repository.workspace = true
 publish = false
 description = "Cross-platform pure-Rust Iced 0.14 desktop forensic console for Google Chrome (Linux, macOS, and Windows)"
 
+[lints]
+workspace = true
+
 [[bin]]
 name = "chrome2rust-iced"
 path = "src/main.rs"

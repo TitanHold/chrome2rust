@@ -9,6 +9,9 @@ repository.workspace = true
 publish = false
 description = "Model Context Protocol (MCP) server for chrome2rust Chrome cache inspection, User Data forensics, and reporting"
 
+[lints]
+workspace = true
+
 [[bin]]
 name = "chrome2rust-mcp"
 path = "src/main.rs"

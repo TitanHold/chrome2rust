@@ -15,7 +15,7 @@ Part of the **GUAP** Ecosystem (`guap.ca`) • [**Project Hub & Web Documentatio
 
 Ready-to-submit **WinGet** & **Homebrew** manifests live in [`packaging/`](packaging/README.md).
 
-**`chrome2rust`** is an ultra-fast, memory-safe, read-only cross-platform Chromium-family cache inspection and `User Data` forensic workstation written in **100% pure Rust**. Developed by **Andrew Paolucci**, it ships **two specialized pure-Rust desktop GUIs** alongside the CLI and MCP server:
+**`chrome2rust`** is an ultra-fast, memory-safe cross-platform Chromium-family cache inspection and `User Data` forensic workstation written in **100% pure Rust**. It runs in **strictly read-only Forensics mode by default** and requires an explicit opt-in **Admin/Maintenance mode** (`--mode admin` or `--maintenance`) before deleting standalone cache files. Developed by **Andrew Paolucci**, it ships **two specialized pure-Rust desktop GUIs** alongside the CLI and MCP server:
 1. **`chrome2rust-win32`** (**WinSafe `0.0.29`**) — Zero-GPU authentic native Win32 Common Controls GUI (ComCtl v6, Per-Monitor DPI v2, Vista+ COM dialogs), engineered for Windows Desktops, forensic triage over **Windows Server RDP**, and Hyper-V/VMware VMs.
 2. **`chrome2rust-iced`** (**Iced `0.14`**) — Consistent cross-platform retained-mode GUI (`wgpu` + `tiny-skia` CPU fallback) shipping on **Linux**, **macOS**, and **Windows** (`chrome2rust gui --iced`).
 

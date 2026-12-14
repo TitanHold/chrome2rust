@@ -57,6 +57,7 @@ pub enum ActiveModal {
     ChooseColumns,
     EntryProperties,
     ConfirmDelete,
+    ConfirmAdminMode,
     CustodyManifest,
     About,
 }
@@ -256,7 +257,10 @@ pub enum Message {
     ToggleCacheColumn(CacheColumn, bool),
     ResetDefaultColumns,
 
-    // Delete confirmation
+    // Operating mode toggle & Delete confirmation
+    RequestToggleOperatingMode,
+    ConfirmEnterAdminMode,
+    ReturnToForensicsMode,
     ConfirmDeleteSelected,
 
     // Custody manifest

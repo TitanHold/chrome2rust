@@ -6,14 +6,14 @@ This directory stores ready-to-submit package manager manifests matching publish
 
 ## 1. Windows Package Manager (`winget`)
 
-Validate and submit the YAML manifests in `packaging/winget/manifests/a/adpaolucci/chrome2rust/<version>/`:
+Validate and submit the YAML manifests in `packaging/winget/manifests/t/TitanHold/chrome2rust/<version>/`:
 
 ```powershell
 # Local validation using winget CLI
-winget validate --manifest .\packaging\winget\manifests\a\adpaolucci\chrome2rust\0.2.2
+winget validate --manifest .\packaging\winget\manifests\t\TitanHold\chrome2rust\0.2.2
 
 # Or submit an automated PR to microsoft/winget-pkgs using wingetcreate
-wingetcreate submit .\packaging\winget\manifests\a\adpaolucci\chrome2rust\0.2.2
+wingetcreate submit .\packaging\winget\manifests\t\TitanHold\chrome2rust\0.2.2
 ```
 
 Installed portable command aliases: `chrome2rust`, `chrome2rust-win32`, `chrome2rust-iced`, `chrome2rust-mcp`.

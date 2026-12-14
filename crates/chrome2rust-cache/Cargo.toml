@@ -9,6 +9,9 @@ repository.workspace = true
 publish = false
 description = "Pure-Rust Google Chrome Simple Cache & Blockfile HTTP cache reader, pickle decoder, decompressor, extractor, and multi-format exporter"
 
+[lints]
+workspace = true
+
 [dependencies]
 chrome2rust-core.workspace = true
 guap-table.workspace = true

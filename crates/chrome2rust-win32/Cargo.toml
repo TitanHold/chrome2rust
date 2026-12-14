@@ -9,6 +9,9 @@ repository.workspace = true
 publish = false
 description = "Native zero-GPU Win32 desktop forensic console for Google Chrome built on WinSafe"
 
+[lints]
+workspace = true
+
 [[bin]]
 name = "chrome2rust-win32"
 path = "src/main.rs"
