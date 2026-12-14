@@ -28,10 +28,83 @@ use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use tracing::{debug, error, info};
 
 const MAX_ROLLBACK_FILE_BYTES: usize = 4 * 1024 * 1024;
+
+static ISSUED_ROLLBACK_SNAPSHOTS: OnceLock<Mutex<BTreeMap<String, RollbackSnapshot>>> = OnceLock::new();
+
+fn issued_snapshots_store() -> &'static Mutex<BTreeMap<String, RollbackSnapshot>> {
+    ISSUED_ROLLBACK_SNAPSHOTS.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+
+fn record_issued_snapshot(snapshot: RollbackSnapshot) {
+    if snapshot.restorable && !snapshot.snapshot_id.trim().is_empty() {
+        let mut guard = issued_snapshots_store()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.insert(snapshot.snapshot_id.clone(), snapshot);
+    }
+}
+
+fn record_issued_snapshot_from_value(val: &Value) {
+    let candidate = val
+        .get("rollback_snapshot")
+        .or_else(|| val.pointer("/structuredContent/rollback_snapshot"));
+    if let Some(snap_val) = candidate
+        && let Ok(snap) = serde_json::from_value::<RollbackSnapshot>(snap_val.clone())
+    {
+        record_issued_snapshot(snap);
+    }
+}
+
+fn record_issued_snapshot_from_rpc_response(resp: &Value) {
+    if resp.get("error").is_some() {
+        return;
+    }
+    let Some(result) = resp.get("result") else {
+        return;
+    };
+    if result.get("isError").and_then(Value::as_bool) == Some(true) {
+        return;
+    }
+    if let Some(structured) = result.get("structuredContent") {
+        record_issued_snapshot_from_value(structured);
+        return;
+    }
+    if let Some(text) = result.pointer("/content/0/text").and_then(Value::as_str)
+        && let Ok(parsed) = serde_json::from_str::<Value>(text)
+    {
+        record_issued_snapshot_from_value(&parsed);
+    }
+}
+
+fn verify_issued_snapshot(snapshot: &RollbackSnapshot) -> bool {
+    let guard = issued_snapshots_store()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    guard
+        .get(&snapshot.snapshot_id)
+        .is_some_and(|recorded| recorded == snapshot)
+}
+
+fn take_verified_issued_snapshot(snapshot: &RollbackSnapshot) -> Option<RollbackSnapshot> {
+    let guard = issued_snapshots_store()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    guard
+        .get(&snapshot.snapshot_id)
+        .filter(|recorded| *recorded == snapshot)
+        .cloned()
+}
+
+fn consume_issued_snapshot(snapshot_id: &str) {
+    let mut guard = issued_snapshots_store()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    guard.remove(snapshot_id);
+}
 
 pub const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
 pub const SERVER_NAME: &str = "chrome2rust-mcp";
@@ -1588,8 +1661,23 @@ pub fn handle_jsonrpc_request_with_policy(req: &Value, policy: PolicyMode) -> Op
                         }
                     }
                 }
+                if !dry_run
+                    && matches!(
+                        snapshot.action.as_str(),
+                        "chrome2rust_cache_extract" | "chrome2rust_report" | "chrome2rust_custody"
+                    )
+                    && !verify_issued_snapshot(&snapshot)
+                {
+                    return err_resp(JsonRpcError::policy_denied(format!(
+                        "SAFETY REFUSAL: rollback snapshot '{}' was not issued by this server or was modified",
+                        snapshot.snapshot_id
+                    )));
+                }
                 match rollback_legacy_tool(&snapshot, dry_run) {
                     Ok(val) => {
+                        if !dry_run {
+                            consume_issued_snapshot(&snapshot.snapshot_id);
+                        }
                         let pretty = serde_json::to_string_pretty(&val).unwrap_or_else(|_| val.to_string());
                         Some(json!({
                             "jsonrpc": "2.0",
@@ -1604,7 +1692,19 @@ pub fn handle_jsonrpc_request_with_policy(req: &Value, policy: PolicyMode) -> Op
                     Err(err) => err_resp(err),
                 }
             } else {
-                build_guap_registry_with_policy(None, policy).handle_jsonrpc_request(req)
+                let reg = build_guap_registry_with_policy(None, policy);
+                if !dry_run && let Some(verified) = take_verified_issued_snapshot(&snapshot) {
+                    reg.register_issued_snapshot(verified);
+                }
+                let resp = reg.handle_jsonrpc_request(req);
+                if !dry_run
+                    && resp.as_ref().is_some_and(|r| {
+                        r.get("error").is_none() && r.pointer("/result/isError") == Some(&json!(false))
+                    })
+                {
+                    consume_issued_snapshot(&snapshot.snapshot_id);
+                }
+                resp
             }
         }
         "tools/call" => {
@@ -1727,7 +1827,12 @@ pub fn handle_jsonrpc_request_with_policy(req: &Value, policy: PolicyMode) -> Op
                     call_tool(tool_name, args)
                 };
                 let (text, is_err) = match call_res {
-                    Ok(val) => (serde_json::to_string_pretty(&val).unwrap_or_default(), false),
+                    Ok(val) => {
+                        if !(dry_run && is_mutating) {
+                            record_issued_snapshot_from_value(&val);
+                        }
+                        (serde_json::to_string_pretty(&val).unwrap_or_default(), false)
+                    }
                     Err(msg) => (msg, true),
                 };
                 Some(json!({
@@ -1750,7 +1855,16 @@ pub fn handle_jsonrpc_request_with_policy(req: &Value, policy: PolicyMode) -> Op
                         })
                     });
                 }
-                build_guap_registry_with_policy(None, policy).handle_jsonrpc_request(req)
+                let reg_dry_run = params
+                    .get("arguments")
+                    .and_then(|a| a.get("dry_run"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let resp = build_guap_registry_with_policy(None, policy).handle_jsonrpc_request(req);
+                if !reg_dry_run && let Some(ref r) = resp {
+                    record_issued_snapshot_from_rpc_response(r);
+                }
+                resp
             }
         }
         _ => id.map(|req_id| {
