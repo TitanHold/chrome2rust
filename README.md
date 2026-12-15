@@ -15,9 +15,9 @@ Part of the **GUAP** Ecosystem (`guap.ca`) • [**Project Hub & Web Documentatio
 
 Ready-to-submit **WinGet** & **Homebrew** manifests live in [`packaging/`](packaging/README.md).
 
-**`chrome2rust`** is an ultra-fast, memory-safe cross-platform Chromium-family cache inspection and `User Data` forensic workstation written in **100% pure Rust**. It runs in **strictly read-only Forensics mode by default** and requires an explicit opt-in **Admin/Maintenance mode** (`--mode admin` or `--maintenance`) before deleting standalone cache files. Developed by **Andrew Paolucci**, it ships **two specialized pure-Rust desktop GUIs** alongside the CLI and MCP server:
-1. **`chrome2rust-win32`** (**WinSafe `0.0.29`**) — Zero-GPU authentic native Win32 Common Controls GUI (ComCtl v6, Per-Monitor DPI v2, Vista+ COM dialogs), engineered for Windows Desktops, forensic triage over **Windows Server RDP**, and Hyper-V/VMware VMs.
-2. **`chrome2rust-iced`** (**Iced `0.14`**) — Consistent cross-platform retained-mode GUI (`wgpu` + `tiny-skia` CPU fallback) shipping on **Linux**, **macOS**, and **Windows** (`chrome2rust gui --iced`).
+**`chrome2rust`** is a memory-safe, cross-platform Chromium-family cache inspection and `User Data` forensic workstation written in **100% pure Rust**. It runs in **strictly read-only Forensics mode by default** and requires an explicit opt-in **Admin/Maintenance mode** (`--mode admin` or `--maintenance`) before deleting standalone cache files. Developed by **Andrew Paolucci**, it provides **two specialized pure-Rust desktop GUIs** alongside the CLI and MCP server:
+1. **`chrome2rust-win32`** (**WinSafe `0.0.29`**) — Zero-GPU authentic native Win32 Common Controls GUI (ComCtl v6, Per-Monitor DPI v2, Vista+ COM dialogs), built for Windows Desktops, forensic triage over **Windows Server RDP**, and Hyper-V/VMware VMs.
+2. **`chrome2rust-iced`** (**Iced `0.14`**) — Consistent cross-platform retained-mode GUI (`wgpu` + `tiny-skia` CPU fallback) targeting **Linux**, **macOS**, and **Windows** (`chrome2rust gui --iced`).
 
 ---
 
@@ -32,7 +32,7 @@ Ready-to-submit **WinGet** & **Homebrew** manifests live in [`packaging/`](packa
 | **Locked Profile Snapshots** | **Non-destructive atomic WAL/SHM copying (zero mutation)** | Fails on locked files or locks DB | Copy without active WAL merge |
 | **AI Agent Integration** | **Native `stdio` Model Context Protocol (MCP) server (29 tools)** | None | None |
 | **Desktop GUI Console** | **Dual Pure-Rust GUIs: Native Win32 (`winsafe`) + Cross-Platform Iced `0.14` (`tiny-skia` fallback)** | Classic Win32 MFC (Windows-only) | Local web server in default browser |
-| **Throughput & Footprint** | **> 50,000 entries/sec • < 25 MB static RAM** | Fast, but Windows-only | 100–500 MB RAM (Python GC overhead) |
+| **Throughput & Footprint** | **Pure-Rust streaming parser** *(not benchmarked yet)* | Fast, but Windows-only | Python runtime GC overhead |
 | **Chain of Custody** | **RFC 6234 Balanced Binary Merkle Tree Root Hash** | Basic file hash list | Custom SQLite export log |
 
 ---
@@ -54,18 +54,17 @@ Ready-to-submit **WinGet** & **Homebrew** manifests live in [`packaging/`](packa
 
 ---
 
-## Pre-Compiled Binaries & Direct Download
+## Building from Source (Alpha Pre-Release)
 
-Self-contained native executables with **zero external runtime dependencies** are built for every release across Windows, Linux, and macOS:
+During Alpha development, build self-contained native executables directly from source with **Rust 1.89+** (prebuilt Beta release archives are planned for Q1 2027):
 
-| Platform | Target Architecture | Distribution Package | Included Binaries |
-| :--- | :--- | :--- | :--- |
-| **Windows (64-bit)** | `x86_64-pc-windows-msvc` | [**`chrome2rust-x86_64-pc-windows-msvc.zip`**](https://github.com/TitanHold/chrome2rust/releases/latest/download/chrome2rust-x86_64-pc-windows-msvc.zip) | `chrome2rust.exe`, `chrome2rust-win32.exe`, `chrome2rust-iced.exe`, `chrome2rust-mcp.exe` |
-| **Linux (64-bit)** | `x86_64-unknown-linux-gnu` | [**`chrome2rust-x86_64-unknown-linux-gnu.tar.gz`**](https://github.com/TitanHold/chrome2rust/releases/latest/download/chrome2rust-x86_64-unknown-linux-gnu.tar.gz) | `chrome2rust`, `chrome2rust-iced`, `chrome2rust-mcp` |
-| **macOS Apple Silicon** | `aarch64-apple-darwin` (M1–M4) | [**`chrome2rust-aarch64-apple-darwin.tar.gz`**](https://github.com/TitanHold/chrome2rust/releases/latest/download/chrome2rust-aarch64-apple-darwin.tar.gz) | `chrome2rust`, `chrome2rust-iced`, `chrome2rust-mcp` |
-| **macOS Intel** | `x86_64-apple-darwin` | [**`chrome2rust-x86_64-apple-darwin.tar.gz`**](https://github.com/TitanHold/chrome2rust/releases/latest/download/chrome2rust-x86_64-apple-darwin.tar.gz) | `chrome2rust`, `chrome2rust-iced`, `chrome2rust-mcp` |
+```bash
+git clone https://github.com/TitanHold/chrome2rust.git
+cd chrome2rust
+cargo build --workspace --release
+```
 
-> Every release archive includes cryptographic `SHA256SUMS.txt` checksums alongside `chrome2rust` (CLI), `chrome2rust-win32` (Windows Native Win32 Console), `chrome2rust-iced` (Cross-Platform Iced Console), and `chrome2rust-mcp` (MCP server).
+Workspace binaries emitted under `target/release/`: `chrome2rust` (CLI & launcher), `chrome2rust-win32` (Windows Native Win32 Console), `chrome2rust-iced` (Cross-Platform Iced Console), and `chrome2rust-mcp` (29-tool `stdio` MCP server).
 
 ---
 
@@ -279,13 +278,19 @@ Client configuration ([`mcp.json`](mcp.json)):
 
 ---
 
+## Wiki Documentation
+
+Explore the full [**`chrome2rust` Project Wiki**](https://github.com/TitanHold/chrome2rust/wiki):
+- [Multi-Browser & Media Carving](https://github.com/TitanHold/chrome2rust/wiki/Multi-Browser-and-Media-Carving)
+- [CLI Reference](https://github.com/TitanHold/chrome2rust/wiki/CLI-Reference)
+- [MCP Server Guide](https://github.com/TitanHold/chrome2rust/wiki/MCP-Server-Guide)
+
 ## Governance & Contributing
 
 - [CONTRIBUTING.md](CONTRIBUTING.md)
 - [SECURITY.md](SECURITY.md)
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - [CHANGELOG.md](CHANGELOG.md)
-- [**Project Wiki**](https://github.com/TitanHold/chrome2rust/wiki) ([Multi-Browser & Media Carving](https://github.com/TitanHold/chrome2rust/wiki/Multi-Browser-and-Media-Carving), [CLI Reference](https://github.com/TitanHold/chrome2rust/wiki/CLI-Reference), [MCP Server Guide](https://github.com/TitanHold/chrome2rust/wiki/MCP-Server-Guide))
 
 ---
 

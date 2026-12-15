@@ -1,0 +1,4 @@
+# Normalize historical commit author identities without rewriting Git history.
+Andrew D. Paolucci <andrew@paolucci.ca> Andrew Paolucci <andrew@paolucci.ca>
+Andrew D. Paolucci <andrew@paolucci.ca> adpaolucci <353572259+adpaolucci@users.noreply.github.com>
+Andrew D. Paolucci <andrew@paolucci.ca> adpaolucci <adpaolucci@gmail.com>
