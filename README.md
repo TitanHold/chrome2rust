@@ -13,11 +13,13 @@ Part of the **GUAP** Ecosystem (`guap.ca`) • [**Project Hub & Web Documentatio
 > [!WARNING]
 > **Status: Alpha — Active Development, Not Ready for Public Use** — `chrome2rust` is currently under active development; APIs, CLI flags, and packaging formats are subject to change and are not yet ready for production or public use. Beta builds are planned for Q1 2027.
 
-Ready-to-submit **WinGet** & **Homebrew** manifests live in [`packaging/`](packaging/README.md).
+Ready-to-submit **WinGet** & **Linux Homebrew** manifests live in [`packaging/`](packaging/README.md).
+
+> **Platform Support:** Windows (`x86_64`) and Linux (`x86_64`). macOS is currently not supported for the time being.
 
 **`chrome2rust`** is a memory-safe, cross-platform Chromium-family cache inspection and `User Data` forensic workstation written in **100% pure Rust**. It runs in **strictly read-only Forensics mode by default** and requires an explicit opt-in **Admin/Maintenance mode** (`--mode admin` or `--maintenance`) before deleting standalone cache files. Developed by **Andrew Paolucci**, it provides **two specialized pure-Rust desktop GUIs** alongside the CLI and MCP server:
 1. **`chrome2rust-win32`** (**WinSafe `0.0.29`**) — Zero-GPU authentic native Win32 Common Controls GUI (ComCtl v6, Per-Monitor DPI v2, Vista+ COM dialogs), built for Windows Desktops, forensic triage over **Windows Server RDP**, and Hyper-V/VMware VMs.
-2. **`chrome2rust-iced`** (**Iced `0.14`**) — Consistent cross-platform retained-mode GUI (`wgpu` + `tiny-skia` CPU fallback) targeting **Linux**, **macOS**, and **Windows** (`chrome2rust gui --iced`).
+2. **`chrome2rust-iced`** (**Iced `0.14`**) — Consistent cross-platform retained-mode GUI (`wgpu` + `tiny-skia` CPU fallback) targeting **Windows** (`x86_64`) and **Linux** (`x86_64`) (`chrome2rust gui --iced`).
 
 ---
 
@@ -50,7 +52,7 @@ Ready-to-submit **WinGet** & **Homebrew** manifests live in [`packaging/`](packa
 | **Chain-of-Custody Merkle Audits** | Computes deterministic per-artifact SHA-256 digests and balanced binary RFC 6234 Merkle roots exported as CSV or JSON (`--audit-manifest` / `chrome2rust custody`) |
 | **Air-Gapped Forensic Reports** | Self-contained HTML (zero external CDN requests, interactive dark/light theme, SVG charts, sortable tables), JSON, and Markdown bundles |
 | **Model Context Protocol (MCP)** | Built-in JSON-RPC 2.0 `stdio` MCP server (`chrome2rust mcp` & `chrome2rust-mcp`) exposing structured profile discovery, cache inspection, forensic analysis, reporting, and custody tools to AI agents |
-| **Native Pure-Rust Dual GUIs** | Native WinSafe Win32 (`chrome2rust-win32`) on Windows + cross-platform Iced 0.14 (`chrome2rust-iced`) on Linux, macOS, and Windows (`--iced`) — zero WebView, Electron, or Node.js dependencies |
+| **Native Pure-Rust Dual GUIs** | Native WinSafe Win32 (`chrome2rust-win32`) on Windows + cross-platform Iced 0.14 (`chrome2rust-iced`) on Windows (`--iced`) and Linux — zero WebView, Electron, or Node.js dependencies |
 
 ---
 
@@ -84,7 +86,7 @@ chrome2rust/
 │   ├── chrome2rust-mcp/               # Model Context Protocol (MCP) JSON-RPC 2.0 stdio server & standalone `chrome2rust-mcp` binary
 │   ├── chrome2rust-cli/               # Unified CLI engine (`chrome2rust`): profiles, sniff, cache, analyze, report, custody, pick, gui, mcp
 │   ├── chrome2rust-win32/             # Native zero-GPU Win32 desktop console on WinSafe 0.0.29 (`chrome2rust-win32`)
-│   └── chrome2rust-iced/              # Cross-platform Iced 0.14 desktop console (`chrome2rust-iced`: Linux, macOS, Windows)
+│   └── chrome2rust-iced/              # Cross-platform Iced 0.14 desktop console (`chrome2rust-iced`: Linux, Windows)
 └── .github/workflows/                 # Cross-platform CI (`fmt`, `clippy`, `test`, `cargo-deny`, `release`) and GitHub Release packaging
 ```
 
@@ -93,7 +95,7 @@ chrome2rust/
 ## Supported Artifacts & Formats
 
 ### Browser & Profile Auto-Discovery
-Automatically locates installed profiles across **Google Chrome**, **Chromium**, **Microsoft Edge**, **Brave**, **Opera**, and **Vivaldi** on Windows (`%LOCALAPPDATA%`), macOS (`~/Library/Application Support`), and Linux (`~/.config` & `~/.cache`).
+Automatically locates installed profiles across **Google Chrome**, **Chromium**, **Microsoft Edge**, **Brave**, **Opera**, and **Vivaldi** on Windows (`%LOCALAPPDATA%`) and Linux (`~/.config` & `~/.cache`; also parses offline macOS `~/Library/Application Support` browser snapshots).
 
 ### HTTP Cache Inspection & Extraction
 - **Simple Cache**: `*_0` entry streams (Stream 0 EOF HTTP metadata + key SHA-256 + CRC-32; Stream 1 raw or `*_1` separate payload files).
@@ -137,7 +139,7 @@ cargo build --release -p chrome2rust-cli -p chrome2rust-mcp
 
 ### Launch Dual Desktop Consoles (`chrome2rust-win32` & `chrome2rust-iced`)
 ```bash
-# Default launch: `chrome2rust-win32` on Windows, `chrome2rust-iced` on Linux/macOS
+# Default launch: `chrome2rust-win32` on Windows, `chrome2rust-iced` on Linux
 chrome2rust
 chrome2rust gui
 

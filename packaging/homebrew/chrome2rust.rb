@@ -4,15 +4,8 @@ class Chrome2rust < Formula
   version "0.2.2"
   license "Apache-2.0"
 
-  on_macos do
-    if Hardware::CPU.arm?
-      url "https://github.com/TitanHold/chrome2rust/releases/download/v0.2.2/chrome2rust-aarch64-apple-darwin.tar.gz"
-      sha256 "0000000000000000000000000000000000000000000000000000000000000000"
-    else
-      url "https://github.com/TitanHold/chrome2rust/releases/download/v0.2.2/chrome2rust-x86_64-apple-darwin.tar.gz"
-      sha256 "0000000000000000000000000000000000000000000000000000000000000000"
-    end
-  end
+  # Platform Support: Linux (x86_64) via Homebrew; macOS is currently not supported for the time being.
+  depends_on :linux
 
   on_linux do
     if Hardware::CPU.intel?

@@ -18,7 +18,7 @@ wingetcreate submit .\packaging\winget\manifests\t\TitanHold\chrome2rust\0.2.2
 
 Installed portable command aliases: `chrome2rust`, `chrome2rust-win32`, `chrome2rust-iced`, `chrome2rust-mcp`.
 
-## 2. Homebrew (`macOS` & `Linux`)
+## 2. Homebrew (`Linux`; macOS is currently not supported for the time being)
 
 Copy `packaging/homebrew/chrome2rust.rb` into `Formula/chrome2rust.rb` of a tap repository (e.g., `TitanHold/homebrew-tap`):
 
