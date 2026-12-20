@@ -1,7 +1,10 @@
 #![forbid(unsafe_code)]
 
-use chrome2rust_mcp::{PolicyMode, SERVER_NAME, SERVER_VERSION, get_tools_manifest, run_stdio_server_with_policy};
+use chrome2rust_mcp::{
+    PolicyMode, SERVER_NAME, SERVER_VERSION, get_tools_manifest, run_stdio_server_with_policy_and_rollback_dir,
+};
 use clap::Parser;
+use std::path::PathBuf;
 use std::process;
 use tracing_subscriber::EnvFilter;
 
@@ -24,6 +27,10 @@ struct Args {
     #[arg(long)]
     dry_run_only: bool,
 
+    /// Directory for persistent cross-process rollback snapshot authentication (optional)
+    #[arg(long, value_name = "PATH")]
+    rollback_dir: Option<PathBuf>,
+
     /// Log level filter (sent to stderr)
     #[arg(long, default_value = "warn")]
     log_level: String,
@@ -45,7 +52,7 @@ fn main() {
         .init();
 
     let policy = PolicyMode::from_flags(args.allow_mutating, args.dry_run_only);
-    if let Err(e) = run_stdio_server_with_policy(policy) {
+    if let Err(e) = run_stdio_server_with_policy_and_rollback_dir(policy, args.rollback_dir.as_deref()) {
         eprintln!("[chrome2rust-mcp error] Server exited: {e}");
         process::exit(1);
     }
@@ -62,6 +69,7 @@ mod tests {
             PolicyMode::from_flags(ro.allow_mutating, ro.dry_run_only),
             PolicyMode::ReadOnlyOnly
         );
+        assert!(ro.rollback_dir.is_none());
 
         let dry = Args::try_parse_from(["chrome2rust-mcp", "--dry-run-only"]).unwrap();
         assert_eq!(
@@ -75,10 +83,12 @@ mod tests {
             PolicyMode::DryRunOnly
         );
 
-        let rw = Args::try_parse_from(["chrome2rust-mcp", "--allow-mutating"]).unwrap();
+        let rw =
+            Args::try_parse_from(["chrome2rust-mcp", "--allow-mutating", "--rollback-dir", "/tmp/c2r-rb"]).unwrap();
         assert_eq!(
             PolicyMode::from_flags(rw.allow_mutating, rw.dry_run_only),
             PolicyMode::AllowMutating
         );
+        assert_eq!(rw.rollback_dir, Some(PathBuf::from("/tmp/c2r-rb")));
     }
 }

@@ -259,6 +259,10 @@ pub struct McpArgs {
     /// Permit dry_run=true previews of disk-writing tools while denying all live disk writes (-32003); overrides --allow-mutating
     #[arg(long)]
     pub dry_run_only: bool,
+
+    /// Directory for persistent cross-process rollback snapshot authentication (optional)
+    #[arg(long, value_name = "PATH")]
+    pub rollback_dir: Option<PathBuf>,
 }
 
 #[derive(Subcommand, Debug)]
@@ -1430,7 +1434,8 @@ fn cmd_mcp(args: McpArgs) -> Result<()> {
         return Ok(());
     }
     let policy = chrome2rust_mcp::PolicyMode::from_flags(args.allow_mutating, args.dry_run_only);
-    chrome2rust_mcp::run_stdio_server_with_policy(policy).map_err(|e| anyhow!(e.to_string()))
+    chrome2rust_mcp::run_stdio_server_with_policy_and_rollback_dir(policy, args.rollback_dir.as_deref())
+        .map_err(|e| anyhow!(e.to_string()))
 }
 
 fn print_analysis_summary(report: &UserDataReport) {
@@ -1559,6 +1564,7 @@ mod tests {
             Some(Commands::Mcp(m)) => {
                 assert!(m.dry_run_only);
                 assert!(!m.allow_mutating);
+                assert!(m.rollback_dir.is_none());
                 assert_eq!(
                     chrome2rust_mcp::PolicyMode::from_flags(m.allow_mutating, m.dry_run_only),
                     chrome2rust_mcp::PolicyMode::DryRunOnly
@@ -1567,11 +1573,20 @@ mod tests {
             other => panic!("Unexpected command: {other:?}"),
         }
 
-        let both = Cli::try_parse_from(["chrome2rust", "mcp", "--allow-mutating", "--dry-run-only"]).unwrap();
+        let both = Cli::try_parse_from([
+            "chrome2rust",
+            "mcp",
+            "--allow-mutating",
+            "--dry-run-only",
+            "--rollback-dir",
+            "/tmp/c2r-rb",
+        ])
+        .unwrap();
         match both.command {
             Some(Commands::Mcp(m)) => {
                 assert!(m.dry_run_only);
                 assert!(m.allow_mutating);
+                assert_eq!(m.rollback_dir, Some(PathBuf::from("/tmp/c2r-rb")));
                 assert_eq!(
                     chrome2rust_mcp::PolicyMode::from_flags(m.allow_mutating, m.dry_run_only),
                     chrome2rust_mcp::PolicyMode::DryRunOnly
