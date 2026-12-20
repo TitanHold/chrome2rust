@@ -4,7 +4,7 @@ Part of the **GUAP** Ecosystem (`guap.ca`) • [**Project Hub & Web Documentatio
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![CI](https://github.com/TitanHold/chrome2rust/actions/workflows/ci.yml/badge.svg)](https://github.com/TitanHold/chrome2rust/actions/workflows/ci.yml)
-[![Rust: 2024](https://img.shields.io/badge/Rust-2024%20(1.89%2B)-orange.svg)](Cargo.toml)
+[![Rust: 2024](https://img.shields.io/badge/Rust-2024%20(1.92%2B)-orange.svg)](Cargo.toml)
 [![Forensics: Read-Only](https://img.shields.io/badge/Forensics-Read--Only%20Snapshots-success.svg)](crates/chrome2rust-forensics)
 [![Architecture: 8 Crates](https://img.shields.io/badge/Workspace-8%20Crates-emerald.svg)](Cargo.toml)
 [![GUI: WinSafe Win32 + Iced 0.14](https://img.shields.io/badge/GUI-WinSafe%20Win32%20%2B%20Iced%200.14-cyan.svg)](crates/chrome2rust-win32)
@@ -35,7 +35,7 @@ Ready-to-submit **WinGet** & **Linux Homebrew** manifests live in [`packaging/`]
 
 ## Architectural Comparison: `chrome2rust` vs. Legacy Forensic Tools
 
-| Capability / Metric | `chrome2rust` (Pure Rust 1.89+) | Legacy Desktop Cache Viewers | `Hindsight` (Python / Obsidian) |
+| Capability / Metric | `chrome2rust` (Pure Rust 1.92+) | Legacy Desktop Cache Viewers | `Hindsight` (Python / Obsidian) |
 | :--- | :--- | :--- | :--- |
 | **Cache Backends** | **Simple Cache (`*_0`/`*_1`) + Blockfile (`data_0..3`, `f_xxxxxx`)** | Partial Blockfile / legacy Simple | Simple Cache & Blockfile |
 | **Transparent Decompression** | **Pure-Rust `gzip`, `deflate`, `br` (Brotli), `zstd` (Zstandard)** | External/OS decompression | Python `brotli`/`zstandard` dependencies |
@@ -68,7 +68,7 @@ Ready-to-submit **WinGet** & **Linux Homebrew** manifests live in [`packaging/`]
 
 ## Building from Source (Alpha Pre-Release)
 
-During Alpha development, build self-contained native executables directly from source with **Rust 1.89+** (prebuilt Beta release archives are planned for Q1 2027):
+During Alpha development, build self-contained native executables directly from source with **Rust 1.92+** (prebuilt Beta release archives are planned for Q1 2027):
 
 ```bash
 git clone https://github.com/TitanHold/chrome2rust.git
@@ -84,7 +84,7 @@ Workspace binaries emitted under `target/release/`: `chrome2rust` (CLI & launche
 
 ```text
 chrome2rust/
-├── Cargo.toml                         # Workspace root manifest (8 modular crates, MSRV 1.89, Apache-2.0)
+├── Cargo.toml                         # Workspace root manifest (8 modular crates, MSRV 1.92, Apache-2.0)
 ├── deny.toml                          # cargo-deny v2 supply-chain & license audit policy
 ├── mcp.json                           # Standard MCP server client configuration
 ├── packaging/                         # WinGet & Homebrew package manager manifests
@@ -126,7 +126,7 @@ Automatically locates installed profiles across **Google Chrome**, **Chromium**,
 ## Quick Start & Compilation
 
 ### Prerequisites
-- [Rust toolchain](https://rustup.rs/) (1.89 or newer / edition 2024).
+- [Rust toolchain](https://rustup.rs/) (1.92 or newer / edition 2024).
 - On Linux desktop builds of `chrome2rust-iced`: standard fontconfig/X11/Wayland/OpenGL development packages (`libssl-dev`, `libfontconfig1-dev`, `libgtk-3-dev`, `libx11-dev`, `libgl1-mesa-dev`, `libwayland-dev`, `libxkbcommon-dev`).
 
 ### Build Release Binaries
