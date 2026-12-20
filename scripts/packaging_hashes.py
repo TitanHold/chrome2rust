@@ -24,8 +24,8 @@ import os
 import re
 import sys
 
-SAFE_TOKEN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
-G10_TAG_RE = re.compile(r"^(\d{4})\.(\d{2})\.(\d{2})-[0-9a-f]{4}$")
+SAFE_TOKEN_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
+G10_TAG_RE = re.compile(r"\A(\d{4})\.(\d{2})\.(\d{2})-[0-9a-f]{4}\Z")
 
 ASSETS = {
     "mail2rust": {
@@ -64,8 +64,26 @@ def sha256_file(path):
 
 
 def _validate_token(label, value):
-    if not SAFE_TOKEN_RE.match(value) or ".." in value:
-        raise ValueError(f"Invalid {label} '{value}': expected safe identifier without '..'")
+    if not SAFE_TOKEN_RE.fullmatch(value) or ".." in value:
+        raise ValueError(f"Invalid {label} {value!r}: expected safe identifier without '..'")
+
+
+def _ensure_safe_path(root_real, path, label):
+    if os.path.islink(path):
+        raise RuntimeError(f"Refusing symlink for {label}: {path}")
+    rel = os.path.relpath(os.path.abspath(path), root_real)
+    cur = root_real
+    for part in rel.split(os.sep):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            raise RuntimeError(f"Path escapes repository root for {label}: {path}")
+        cur = os.path.join(cur, part)
+        if os.path.islink(cur):
+            raise RuntimeError(f"Refusing symlink component for {label}: {cur}")
+    target_real = os.path.realpath(path)
+    if os.path.commonpath([root_real, target_real]) != root_real:
+        raise RuntimeError(f"Path escapes repository root for {label}: {path}")
 
 
 def _replace_exact(text, pattern, repl, desc, flags=0):
@@ -87,7 +105,7 @@ def main(argv=None):
     assets_dir = args.assets_dir
     repo = args.repo
     version = args.version
-    tag = args.tag if args.tag is not None else (version if G10_TAG_RE.match(version) else f"v{version}")
+    tag = args.tag if args.tag is not None else (version if G10_TAG_RE.fullmatch(version) else f"v{version}")
     cfg = ASSETS[repo]
 
     try:
@@ -111,17 +129,19 @@ def main(argv=None):
         return 1
 
     root = os.path.abspath(args.root) if args.root else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    root_real = os.path.realpath(root)
 
     try:
-        # Homebrew formula
+        # Phase 1: Validate paths and transform ALL manifests in memory before mutating disk.
         formula = os.path.join(root, "packaging", "homebrew", repo + ".rb")
+        _ensure_safe_path(root_real, formula, "Homebrew formula")
         if not os.path.isfile(formula):
             raise RuntimeError(f"Missing Homebrew formula: {formula}")
         with open(formula, encoding="utf-8") as f:
-            text = f.read()
-        text = _replace_exact(
-            text,
-            r'^(\s*version\s+")[^"]+(")',
+            ftext = f.read()
+        ftext = _replace_exact(
+            ftext,
+            r'^([ \t]*version[ \t]+")[^"]+(")',
             lambda m: m.group(1) + version + m.group(2),
             f"{formula} version field",
             flags=re.MULTILINE,
@@ -132,123 +152,143 @@ def main(argv=None):
             pattern = (
                 r'(url "https://github\.com/(?:TitanHold|adpaolucci)/'
                 + re.escape(repo)
-                + r'/releases/download/)[^"/]+(/'
+                + r'/releases/download/)[^"/\r\n]+(/'
                 + re.escape(name)
-                + r'"\n\s*sha256 ")[0-9A-Fa-f]{64}(")'
+                + r'"\r?\n[ \t]*sha256 ")[0-9A-Fa-f]{64}(")'
             )
-            text = _replace_exact(
-                text,
+            ftext = _replace_exact(
+                ftext,
                 pattern,
                 lambda m, d=digest: m.group(1) + tag + m.group(2) + d + m.group(3),
                 f"{formula} url/sha256 block for {name}",
                 flags=re.MULTILINE,
             )
-        with open(formula, "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
-        print("Updated", formula)
 
-        # WinGet manifests
         winget_base = os.path.join(root, "packaging", "winget", "manifests", "t", "TitanHold", repo)
+        _ensure_safe_path(root_real, winget_base, "WinGet base directory")
         if not os.path.isdir(winget_base):
             raise RuntimeError(f"Missing WinGet manifests directory: {winget_base}")
         target_dir = os.path.join(winget_base, version)
-        if not os.path.isdir(target_dir):
+        _ensure_safe_path(root_real, target_dir, "WinGet target directory")
+        rename_src = None
+        if os.path.exists(target_dir) and not os.path.isdir(target_dir):
+            raise RuntimeError(f"WinGet target path exists and is not a directory: {target_dir}")
+        if os.path.isdir(target_dir):
+            src_dir = target_dir
+        else:
             candidates = [
                 os.path.join(winget_base, entry)
                 for entry in sorted(os.listdir(winget_base))
-                if os.path.isfile(os.path.join(winget_base, entry, f"TitanHold.{repo}.installer.yaml"))
+                if not os.path.islink(os.path.join(winget_base, entry))
+                and os.path.isfile(os.path.join(winget_base, entry, f"TitanHold.{repo}.installer.yaml"))
             ]
             if len(candidates) != 1:
                 raise RuntimeError(
                     f"Expected version dir '{target_dir}' or exactly 1 template dir in '{winget_base}', "
                     f"found {len(candidates)}"
                 )
-            os.rename(candidates[0], target_dir)
+            src_dir = candidates[0]
+            rename_src = src_dir
+            _ensure_safe_path(root_real, src_dir, "WinGet template directory")
 
-        version_yaml = os.path.join(target_dir, f"TitanHold.{repo}.yaml")
-        locale_yaml = os.path.join(target_dir, f"TitanHold.{repo}.locale.en-US.yaml")
-        installer_yaml = os.path.join(target_dir, f"TitanHold.{repo}.installer.yaml")
-        for req_path in (version_yaml, locale_yaml, installer_yaml):
-            if not os.path.isfile(req_path):
-                raise RuntimeError(f"Missing required WinGet manifest: {req_path}")
+        req_names = (
+            f"TitanHold.{repo}.yaml",
+            f"TitanHold.{repo}.locale.en-US.yaml",
+            f"TitanHold.{repo}.installer.yaml",
+        )
+        for fname in req_names:
+            src_file = os.path.join(src_dir, fname)
+            _ensure_safe_path(root_real, src_file, f"WinGet manifest {fname}")
+            if not os.path.isfile(src_file):
+                raise RuntimeError(f"Missing required WinGet manifest: {src_file}")
 
-        with open(version_yaml, encoding="utf-8") as f:
+        version_src = os.path.join(src_dir, req_names[0])
+        locale_src = os.path.join(src_dir, req_names[1])
+        installer_src = os.path.join(src_dir, req_names[2])
+
+        with open(version_src, encoding="utf-8") as f:
             vtext = f.read()
         vtext = _replace_exact(
             vtext,
-            r"^(PackageVersion:\s*)\S+",
+            r"^(PackageVersion:[ \t]*)\S+",
             lambda m: m.group(1) + version,
-            f"{version_yaml} PackageVersion",
+            f"{version_src} PackageVersion",
             flags=re.MULTILINE,
         )
-        with open(version_yaml, "w", encoding="utf-8", newline="\n") as f:
-            f.write(vtext)
-        print("Updated", version_yaml)
 
-        with open(locale_yaml, encoding="utf-8") as f:
+        with open(locale_src, encoding="utf-8") as f:
             ltext = f.read()
         ltext = _replace_exact(
             ltext,
-            r"^(PackageVersion:\s*)\S+",
+            r"^(PackageVersion:[ \t]*)\S+",
             lambda m: m.group(1) + version,
-            f"{locale_yaml} PackageVersion",
+            f"{locale_src} PackageVersion",
             flags=re.MULTILINE,
         )
         ltext = _replace_exact(
             ltext,
-            r"^(ReleaseNotesUrl:\s*https://github\.com/(?:TitanHold|adpaolucci)/"
+            r"^(ReleaseNotesUrl:[ \t]*https://github\.com/(?:TitanHold|adpaolucci)/"
             + re.escape(repo)
             + r"/releases/tag/)\S+",
             lambda m: m.group(1) + tag,
-            f"{locale_yaml} ReleaseNotesUrl",
+            f"{locale_src} ReleaseNotesUrl",
             flags=re.MULTILINE,
         )
-        with open(locale_yaml, "w", encoding="utf-8", newline="\n") as f:
-            f.write(ltext)
-        print("Updated", locale_yaml)
 
-        with open(installer_yaml, encoding="utf-8") as f:
+        with open(installer_src, encoding="utf-8") as f:
             itext = f.read()
         itext = _replace_exact(
             itext,
-            r"^(PackageVersion:\s*)\S+",
+            r"^(PackageVersion:[ \t]*)\S+",
             lambda m: m.group(1) + version,
-            f"{installer_yaml} PackageVersion",
+            f"{installer_src} PackageVersion",
             flags=re.MULTILINE,
         )
         winget_digest = sha256_file(os.path.join(assets_dir, cfg["winget"]))
         itext = _replace_exact(
             itext,
-            r"^(\s*InstallerUrl:\s*https://github\.com/(?:TitanHold|adpaolucci)/"
+            r"^([ \t]*InstallerUrl:[ \t]*https://github\.com/(?:TitanHold|adpaolucci)/"
             + re.escape(repo)
             + r"/releases/download/)[^/\s]+(/"
             + re.escape(cfg["winget"])
-            + r")$",
+            + r")[ \t]*$",
             lambda m: m.group(1) + tag + m.group(2),
-            f"{installer_yaml} InstallerUrl",
+            f"{installer_src} InstallerUrl",
             flags=re.MULTILINE,
         )
         itext = _replace_exact(
             itext,
-            r"^(\s*InstallerSha256:\s*)[0-9A-Fa-f]{64}$",
+            r"^([ \t]*InstallerSha256:[ \t]*)[0-9A-Fa-f]{64}[ \t]*$",
             lambda m: m.group(1) + winget_digest,
-            f"{installer_yaml} InstallerSha256",
+            f"{installer_src} InstallerSha256",
             flags=re.MULTILINE,
         )
-        tag_date = G10_TAG_RE.match(tag)
-        if tag_date and re.search(r"^\s*ReleaseDate:\s*\d{4}-\d{2}-\d{2}$", itext, flags=re.MULTILINE):
+        tag_date = G10_TAG_RE.fullmatch(tag)
+        if tag_date and re.search(r"^[ \t]*ReleaseDate:", itext, flags=re.MULTILINE):
             release_date = f"{tag_date.group(1)}-{tag_date.group(2)}-{tag_date.group(3)}"
             itext = _replace_exact(
                 itext,
-                r"^(\s*ReleaseDate:\s*)\d{4}-\d{2}-\d{2}$",
+                r"^([ \t]*ReleaseDate:[ \t]*)\d{4}-\d{2}-\d{2}[ \t]*$",
                 lambda m: m.group(1) + release_date,
-                f"{installer_yaml} ReleaseDate",
+                f"{installer_src} ReleaseDate",
                 flags=re.MULTILINE,
             )
-        with open(installer_yaml, "w", encoding="utf-8", newline="\n") as f:
-            f.write(itext)
-        print("Updated", installer_yaml)
-    except RuntimeError as exc:
+
+        # Phase 2: All checks passed — apply rename and writes.
+        if rename_src is not None:
+            os.rename(rename_src, target_dir)
+
+        writes = [
+            (formula, ftext),
+            (os.path.join(target_dir, req_names[0]), vtext),
+            (os.path.join(target_dir, req_names[1]), ltext),
+            (os.path.join(target_dir, req_names[2]), itext),
+        ]
+        for out_path, content in writes:
+            with open(out_path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(content)
+            print("Updated", out_path)
+    except (RuntimeError, OSError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
 

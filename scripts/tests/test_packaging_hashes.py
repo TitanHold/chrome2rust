@@ -67,7 +67,10 @@ class PackagingHashesTest(unittest.TestCase):
 
             self.assertIn("PackageVersion: 2026.12.15-08aa", ver_yaml)
             self.assertIn("PackageVersion: 2026.12.15-08aa", loc_yaml)
-            self.assertIn("ReleaseNotesUrl: https://github.com/TitanHold/chrome2rust/releases/tag/2026.12.15-08aa", loc_yaml)
+            self.assertIn(
+                "ReleaseNotesUrl: https://github.com/TitanHold/chrome2rust/releases/tag/2026.12.15-08aa",
+                loc_yaml,
+            )
             self.assertIn("PackageVersion: 2026.12.15-08aa", inst_yaml)
             self.assertIn("ReleaseDate: 2026-12-15", inst_yaml)
             self.assertIn("/releases/download/2026.12.15-08aa/chrome2rust-x86_64-pc-windows-msvc.zip", inst_yaml)
@@ -76,6 +79,26 @@ class PackagingHashesTest(unittest.TestCase):
             for content in (ver_yaml, loc_yaml, inst_yaml):
                 self.assertNotIn("0.2.2", content)
                 self.assertNotIn("0" * 64, content)
+
+    def test_g10_version_without_tag_keeps_g10_tag(self):
+        with tempfile.TemporaryDirectory() as td:
+            root, assets, _, _ = self._seed_workspace(td)
+            rc = packaging_hashes.main(
+                [
+                    "--repo",
+                    "chrome2rust",
+                    "--version",
+                    "2026.12.15-08aa",
+                    "--assets-dir",
+                    str(assets),
+                    "--root",
+                    str(root),
+                ]
+            )
+            self.assertEqual(rc, 0)
+            formula = (root / "packaging/homebrew/chrome2rust.rb").read_text(encoding="utf-8")
+            self.assertIn("/releases/download/2026.12.15-08aa/", formula)
+            self.assertNotIn("/releases/download/v2026.12.15-08aa/", formula)
 
     def test_semver_without_tag_defaults_to_v_prefix(self):
         with tempfile.TemporaryDirectory() as td:
@@ -101,16 +124,21 @@ class PackagingHashesTest(unittest.TestCase):
             ).read_text(encoding="utf-8")
             self.assertIn("/releases/tag/v0.3.0", loc_yaml)
 
-    def test_fail_closed_errors(self):
+    def test_fail_closed_and_atomic_errors(self):
         with tempfile.TemporaryDirectory() as td:
             root, assets, _, _ = self._seed_workspace(td)
-            # Invalid version token (path traversal)
-            self.assertEqual(
-                packaging_hashes.main(
-                    ["--repo", "chrome2rust", "--version", "../evil", "--assets-dir", str(assets), "--root", str(root)]
-                ),
-                1,
-            )
+            # Path traversal and trailing newline bypass attempts
+            for bad_args in (
+                ["--version", "../evil"],
+                ["--version", "2026.12.15-08aa\n"],
+                ["--version", "2026.12.15-08aa", "--tag", "2026.12.15-08aa\n"],
+            ):
+                self.assertEqual(
+                    packaging_hashes.main(
+                        ["--repo", "chrome2rust", *bad_args, "--assets-dir", str(assets), "--root", str(root)]
+                    ),
+                    1,
+                )
             # Missing release asset
             os.remove(assets / "chrome2rust-x86_64-pc-windows-msvc.zip")
             self.assertEqual(
@@ -122,7 +150,6 @@ class PackagingHashesTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             root, assets, _, _ = self._seed_workspace(td)
-            # Missing Homebrew formula
             os.remove(root / "packaging/homebrew/chrome2rust.rb")
             self.assertEqual(
                 packaging_hashes.main(
@@ -133,7 +160,6 @@ class PackagingHashesTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             root, assets, _, _ = self._seed_workspace(td)
-            # Missing WinGet base directory
             shutil.rmtree(root / "packaging/winget")
             self.assertEqual(
                 packaging_hashes.main(
@@ -144,9 +170,60 @@ class PackagingHashesTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             root, assets, _, _ = self._seed_workspace(td)
-            # Ambiguous multiple WinGet template dirs
+            formula_path = root / "packaging/homebrew/chrome2rust.rb"
+            orig_formula = formula_path.read_text(encoding="utf-8")
             base = root / "packaging/winget/manifests/t/TitanHold/chrome2rust"
             shutil.copytree(base / "0.2.2", base / "0.2.3")
+            self.assertEqual(
+                packaging_hashes.main(
+                    ["--repo", "chrome2rust", "--version", "2026.12.15-08aa", "--assets-dir", str(assets), "--root", str(root)]
+                ),
+                1,
+            )
+            # Atomic: Homebrew formula must remain untouched on WinGet failure
+            self.assertEqual(formula_path.read_text(encoding="utf-8"), orig_formula)
+
+        with tempfile.TemporaryDirectory() as td:
+            root, assets, _, _ = self._seed_workspace(td)
+            formula_path = root / "packaging/homebrew/chrome2rust.rb"
+            orig_formula = formula_path.read_text(encoding="utf-8")
+            # Missing WinGet sub-manifest must leave Homebrew & dir name untouched
+            os.remove(root / "packaging/winget/manifests/t/TitanHold/chrome2rust/0.2.2/TitanHold.chrome2rust.locale.en-US.yaml")
+            self.assertEqual(
+                packaging_hashes.main(
+                    ["--repo", "chrome2rust", "--version", "2026.12.15-08aa", "--assets-dir", str(assets), "--root", str(root)]
+                ),
+                1,
+            )
+            self.assertEqual(formula_path.read_text(encoding="utf-8"), orig_formula)
+            self.assertTrue((root / "packaging/winget/manifests/t/TitanHold/chrome2rust/0.2.2").is_dir())
+
+        with tempfile.TemporaryDirectory() as td:
+            root, assets, _, _ = self._seed_workspace(td)
+            # Malformed ReleaseDate fails closed and leaves formula untouched
+            formula_path = root / "packaging/homebrew/chrome2rust.rb"
+            orig_formula = formula_path.read_text(encoding="utf-8")
+            inst_path = root / "packaging/winget/manifests/t/TitanHold/chrome2rust/0.2.2/TitanHold.chrome2rust.installer.yaml"
+            inst_path.write_text(
+                inst_path.read_text(encoding="utf-8").replace("2026-11-19", "TBD"),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                packaging_hashes.main(
+                    ["--repo", "chrome2rust", "--version", "2026.12.15-08aa", "--assets-dir", str(assets), "--root", str(root)]
+                ),
+                1,
+            )
+            self.assertEqual(formula_path.read_text(encoding="utf-8"), orig_formula)
+
+        with tempfile.TemporaryDirectory() as td:
+            root, assets, _, _ = self._seed_workspace(td)
+            # Cross-line PackageVersion empty value must fail closed
+            ver_path = root / "packaging/winget/manifests/t/TitanHold/chrome2rust/0.2.2/TitanHold.chrome2rust.yaml"
+            ver_path.write_text(
+                ver_path.read_text(encoding="utf-8").replace("PackageVersion: 0.2.2", "PackageVersion:"),
+                encoding="utf-8",
+            )
             self.assertEqual(
                 packaging_hashes.main(
                     ["--repo", "chrome2rust", "--version", "2026.12.15-08aa", "--assets-dir", str(assets), "--root", str(root)]
@@ -165,6 +242,26 @@ class PackagingHashesTest(unittest.TestCase):
                 ),
                 1,
             )
+
+        with tempfile.TemporaryDirectory() as td:
+            root, assets, _, _ = self._seed_workspace(td)
+            # Symlink escaping repository root must fail closed
+            with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8") as ext:
+                ext.write("external")
+                ext_path = Path(ext.name)
+            try:
+                formula = root / "packaging/homebrew/chrome2rust.rb"
+                formula.unlink()
+                os.symlink(ext_path, formula)
+                self.assertEqual(
+                    packaging_hashes.main(
+                        ["--repo", "chrome2rust", "--version", "2026.12.15-08aa", "--assets-dir", str(assets), "--root", str(root)]
+                    ),
+                    1,
+                )
+                self.assertEqual(ext_path.read_text(encoding="utf-8"), "external")
+            finally:
+                ext_path.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

@@ -433,7 +433,7 @@ pre.codebox {
 
   function neutralizeCsvCell(v) {
     const s = String(v ?? '');
-    if (/^[=+\-@\t\r]/.test(s) || /^[ \t\r\n]+[=+\-@\t\r]/.test(s)) {
+    if (/^[=+\-@\t\r\n]/.test(s) || /^[ \t\r\n\uFEFF]+[=+\-@\t\r\n]/.test(s)) {
       return "'" + s;
     }
     return s;
@@ -1068,8 +1068,8 @@ mod tests {
         let unneutralized_cell = r#"const csvCell = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';"#;
         assert!(HTML_TEMPLATE.contains("function neutralizeCsvCell(v)"));
         assert!(HTML_TEMPLATE.contains(expected_cell));
-        assert!(HTML_TEMPLATE.contains(r"/^[=+\-@\t\r]/.test(s)"));
-        assert!(HTML_TEMPLATE.contains(r"/^[ \t\r\n]+[=+\-@\t\r]/.test(s)"));
+        assert!(HTML_TEMPLATE.contains(r"/^[=+\-@\t\r\n]/.test(s)"));
+        assert!(HTML_TEMPLATE.contains(r"/^[ \t\r\n\uFEFF]+[=+\-@\t\r\n]/.test(s)"));
         assert!(!HTML_TEMPLATE.contains(unneutralized_cell));
     }
 }
