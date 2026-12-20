@@ -1246,3 +1246,169 @@ fn mcp_live_rollback_rejects_forged_snapshots_for_legacy_and_carve_actions() {
         assert!(victim.is_file(), "forged rollback must not delete victim file");
     }
 }
+
+#[test]
+fn test_dry_run_never_reads_existing_target_file_bytes() {
+    let tmp = TempDir::new().unwrap();
+    let profile_dir = tmp.path().join("Default");
+    std::fs::create_dir_all(&profile_dir).unwrap();
+
+    let report_secret = b"TOP_SECRET_REPORT_BYTES_1234";
+    let report_secret_hex = encode_hex_lower(report_secret);
+    let existing_report = tmp.path().join("existing.html");
+    std::fs::write(&existing_report, report_secret).unwrap();
+
+    let bundle_dir = tmp.path().join("bundle");
+    std::fs::create_dir_all(&bundle_dir).unwrap();
+    let bundle_secret = b"TOP_SECRET_BUNDLE_JSON_9999";
+    let bundle_secret_hex = encode_hex_lower(bundle_secret);
+    let existing_bundle_json = bundle_dir.join("case.json");
+    std::fs::write(&existing_bundle_json, bundle_secret).unwrap();
+
+    let custody_secret = b"TOP_SECRET_CUSTODY_BYTES_5678";
+    let custody_secret_hex = encode_hex_lower(custody_secret);
+    let existing_custody = tmp.path().join("existing_custody.json");
+    std::fs::write(&existing_custody, custody_secret).unwrap();
+
+    // 1. Existing single report target: metadata only, prior_bytes_hex null, restorable false
+    let rep_resp = handle_jsonrpc_request_with_policy(
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 701,
+            "method": "tools/call",
+            "params": {
+                "name": "chrome2rust_report",
+                "arguments": {
+                    "path": profile_dir.to_string_lossy(),
+                    "output": existing_report.to_string_lossy(),
+                    "format": "html",
+                    "dry_run": true
+                }
+            }
+        }),
+        PolicyMode::DryRunOnly,
+    )
+    .unwrap();
+    assert_eq!(rep_resp["result"]["isError"], false);
+    let rep_text = rep_resp["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(!rep_text.contains(&report_secret_hex));
+    assert!(!rep_text.contains("TOP_SECRET_REPORT_BYTES_1234"));
+    let rep_payload: Value = serde_json::from_str(rep_text).unwrap();
+    assert_eq!(rep_payload["rollback_snapshot"]["restorable"], false);
+    assert_eq!(
+        rep_payload["rollback_snapshot"]["before_state"]["files"][0]["existed_before"],
+        true
+    );
+    assert!(rep_payload["rollback_snapshot"]["before_state"]["files"][0]["prior_bytes_hex"].is_null());
+
+    // 2. format="all" bundle with one pre-existing file: no leak, snapshot non-restorable
+    let all_resp = handle_jsonrpc_request_with_policy(
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 702,
+            "method": "tools/call",
+            "params": {
+                "name": "chrome2rust_report",
+                "arguments": {
+                    "path": profile_dir.to_string_lossy(),
+                    "output": bundle_dir.join("case.html").to_string_lossy(),
+                    "format": "all",
+                    "dry_run": true
+                }
+            }
+        }),
+        PolicyMode::DryRunOnly,
+    )
+    .unwrap();
+    assert_eq!(all_resp["result"]["isError"], false);
+    let all_text = all_resp["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(!all_text.contains(&bundle_secret_hex));
+    let all_payload: Value = serde_json::from_str(all_text).unwrap();
+    assert_eq!(all_payload["rollback_snapshot"]["restorable"], false);
+    let all_files = all_payload["rollback_snapshot"]["before_state"]["files"]
+        .as_array()
+        .unwrap();
+    assert_eq!(all_files.len(), 3);
+    for f in all_files {
+        assert!(f["prior_bytes_hex"].is_null());
+        let is_existing = f["path"].as_str() == Some(&existing_bundle_json.display().to_string());
+        assert_eq!(f["existed_before"], is_existing);
+    }
+
+    // 3. Existing custody manifest target: metadata only, prior_bytes_hex null, restorable false
+    let cust_resp = handle_jsonrpc_request_with_policy(
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 703,
+            "method": "tools/call",
+            "params": {
+                "name": "chrome2rust_custody",
+                "arguments": {
+                    "path": profile_dir.to_string_lossy(),
+                    "output_manifest": existing_custody.to_string_lossy(),
+                    "dry_run": true
+                }
+            }
+        }),
+        PolicyMode::DryRunOnly,
+    )
+    .unwrap();
+    assert_eq!(cust_resp["result"]["isError"], false);
+    let cust_text = cust_resp["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(!cust_text.contains(&custody_secret_hex));
+    assert!(!cust_text.contains("TOP_SECRET_CUSTODY_BYTES_5678"));
+    let cust_payload: Value = serde_json::from_str(cust_text).unwrap();
+    assert_eq!(cust_payload["rollback_snapshot"]["restorable"], false);
+    assert_eq!(
+        cust_payload["rollback_snapshot"]["before_state"]["files"][0]["existed_before"],
+        true
+    );
+    assert!(cust_payload["rollback_snapshot"]["before_state"]["files"][0]["prior_bytes_hex"].is_null());
+
+    // 4. Non-existent target stays restorable=true with existed_before=false
+    let fresh_report = tmp.path().join("fresh.html");
+    let fresh_resp = handle_jsonrpc_request_with_policy(
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 704,
+            "method": "tools/call",
+            "params": {
+                "name": "chrome2rust_report",
+                "arguments": {
+                    "path": profile_dir.to_string_lossy(),
+                    "output": fresh_report.to_string_lossy(),
+                    "format": "html",
+                    "dry_run": true
+                }
+            }
+        }),
+        PolicyMode::DryRunOnly,
+    )
+    .unwrap();
+    let fresh_payload = parse_tool_text(&fresh_resp);
+    assert_eq!(fresh_payload["rollback_snapshot"]["restorable"], true);
+    assert_eq!(
+        fresh_payload["rollback_snapshot"]["before_state"]["files"][0]["existed_before"],
+        false
+    );
+    assert!(fresh_payload["rollback_snapshot"]["before_state"]["files"][0]["prior_bytes_hex"].is_null());
+}
+
+#[test]
+fn test_bounded_stdio_line_reader_rejects_oversized_and_drains() {
+    let input = format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"{}\"}}\r\n{{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}}\r\n",
+        "x".repeat(256)
+    );
+    let reader = std::io::BufReader::with_capacity(16, std::io::Cursor::new(input.as_bytes()));
+    let mut out_buf = Vec::new();
+    serve_reader_writer_with_limit(reader, &mut out_buf, PolicyMode::ReadOnlyOnly, 128).unwrap();
+
+    let out_str = String::from_utf8(out_buf).unwrap();
+    let lines: Vec<Value> = out_str.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0]["id"], json!(null));
+    assert_eq!(lines[0]["error"]["code"], json!(-32600));
+    assert_eq!(lines[1]["id"], json!(2));
+    assert_eq!(lines[1]["result"], json!({}));
+}
