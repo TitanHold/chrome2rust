@@ -25,8 +25,7 @@
   "target_mode": "dual",
   "supported_os": [
     "windows",
-    "linux",
-    "macos"
+    "linux"
   ],
   "requires_elevation_live": false,
   "offline_args": [
@@ -45,8 +44,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -62,8 +60,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -79,8 +76,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -96,8 +92,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -114,8 +109,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -131,8 +125,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -149,8 +142,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -166,8 +158,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -183,8 +174,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -200,8 +190,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -217,8 +206,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -234,8 +222,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -251,8 +238,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -268,8 +254,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -285,8 +270,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -302,8 +286,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -319,8 +302,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -336,8 +318,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -353,8 +334,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -370,8 +350,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -387,8 +366,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -404,8 +382,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -421,8 +398,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -438,8 +414,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -455,8 +430,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -472,8 +446,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -489,8 +462,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -506,8 +478,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null
@@ -523,8 +494,7 @@
       ],
       "supported_os": [
         "windows",
-        "linux",
-        "macos"
+        "linux"
       ],
       "requires_elevation_live": false,
       "unavailable_reason_offline": null

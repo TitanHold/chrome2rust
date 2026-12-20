@@ -20,8 +20,8 @@ use chrome2rust_forensics::{AnalysisOptions, analyze_user_data};
 use chrome2rust_report::{ReportFormat, write_report};
 pub use guap_mcp::PolicyMode;
 use guap_mcp::{
-    ActionCommand, ActionRiskLevel, JsonRpcError, McpServerRegistry, McpToolError, RollbackSnapshot,
-    validate_against_schema,
+    ActionCommand, ActionRiskLevel, JsonRpcError, MAX_JSONRPC_LINE_BYTES, McpServerRegistry, McpToolError,
+    RollbackSnapshot, validate_against_schema,
 };
 use guap_table::{FilterExpr, GuapQuery, SortDirection, TableData, TableProvider, TableQuery, TableSchema};
 use serde_json::{Map, Value, json};
@@ -1076,16 +1076,29 @@ fn read_prior_bytes_hex(path: &Path) -> (Option<String>, bool) {
     }
 }
 
-fn capture_path_state(path: &Path) -> (Value, bool) {
+fn capture_path_state(path: &Path, include_bytes: bool) -> (Value, bool) {
     if path.is_file() {
-        let (hex, too_large) = read_prior_bytes_hex(path);
+        let (hex, non_restorable) = if include_bytes {
+            read_prior_bytes_hex(path)
+        } else {
+            (None, true)
+        };
         (
             json!({
                 "path": path.display().to_string(),
                 "existed_before": true,
                 "prior_bytes_hex": hex,
             }),
-            too_large,
+            non_restorable,
+        )
+    } else if path.exists() {
+        (
+            json!({
+                "path": path.display().to_string(),
+                "existed_before": true,
+                "prior_bytes_hex": Value::Null,
+            }),
+            true,
         )
     } else {
         (
@@ -1293,14 +1306,19 @@ fn build_report_rollback_snapshot(out_str: &str, format: ReportFormat, dry_run_p
     let paths = planned_report_output_paths(Path::new(out_str), format);
     let missing_dirs = collect_missing_parent_dirs(&paths);
     let mut files = Vec::with_capacity(paths.len());
-    let mut any_too_large = false;
+    let mut any_non_restorable = false;
     for p in &paths {
-        let (snap, too_large) = capture_path_state(p);
-        if too_large {
-            any_too_large = true;
+        let (snap, non_restorable) = capture_path_state(p, !dry_run_preview);
+        if non_restorable {
+            any_non_restorable = true;
         }
         files.push(snap);
     }
+    let hint = if dry_run_preview && any_non_restorable {
+        "Dry-run preview omitted prior file contents for pre-existing target(s)"
+    } else {
+        "Remove newly written report files and restore any overwritten files"
+    };
     RollbackSnapshot::new(
         "chrome2rust_report",
         out_str,
@@ -1309,15 +1327,20 @@ fn build_report_rollback_snapshot(out_str: &str, format: ReportFormat, dry_run_p
             "files": files,
             "missing_dirs": missing_dirs,
         }),
-        "Remove newly written report files and restore any overwritten files",
-        !any_too_large,
+        hint,
+        !any_non_restorable,
     )
 }
 
 fn build_custody_rollback_snapshot(out_str: &str, dry_run_preview: bool) -> RollbackSnapshot {
     let out_path = Path::new(out_str);
     let missing_dirs = collect_missing_parent_dirs(&[out_path.to_path_buf()]);
-    let (file_snap, too_large) = capture_path_state(out_path);
+    let (file_snap, non_restorable) = capture_path_state(out_path, !dry_run_preview);
+    let hint = if dry_run_preview && non_restorable {
+        "Dry-run preview omitted prior file contents for pre-existing manifest target"
+    } else {
+        "Remove newly written custody manifest or restore overwritten manifest"
+    };
     RollbackSnapshot::new(
         "chrome2rust_custody",
         out_str,
@@ -1326,8 +1349,8 @@ fn build_custody_rollback_snapshot(out_str: &str, dry_run_preview: bool) -> Roll
             "files": [file_snap],
             "missing_dirs": missing_dirs,
         }),
-        "Remove newly written custody manifest or restore overwritten manifest",
-        !too_large,
+        hint,
+        !non_restorable,
     )
 }
 
@@ -1880,23 +1903,80 @@ pub fn handle_jsonrpc_request_with_policy(req: &Value, policy: PolicyMode) -> Op
     }
 }
 
-pub fn run_stdio_server() -> Result<(), Box<dyn std::error::Error>> {
-    run_stdio_server_with_policy(PolicyMode::ReadOnlyOnly)
+enum BoundedLine {
+    Eof,
+    TooLong,
+    Line(String),
 }
 
-pub fn run_stdio_server_with_policy(policy: PolicyMode) -> Result<(), Box<dyn std::error::Error>> {
-    info!(
-        server = SERVER_NAME,
-        version = SERVER_VERSION,
-        ?policy,
-        "Starting chrome2rust MCP stdio server"
-    );
-    let stdin = std::io::stdin();
-    let mut stdout = std::io::stdout();
+fn read_bounded_line<R: BufRead>(reader: &mut R, max_bytes: usize) -> std::io::Result<BoundedLine> {
+    let mut buf = Vec::new();
+    let mut exceeded = false;
+    loop {
+        let available = reader.fill_buf()?;
+        if available.is_empty() {
+            if buf.is_empty() && !exceeded {
+                return Ok(BoundedLine::Eof);
+            }
+            break;
+        }
+        if let Some(pos) = available.iter().position(|&b| b == b'\n') {
+            let chunk = &available[..pos];
+            if !exceeded {
+                if buf.len() + chunk.len() > max_bytes {
+                    exceeded = true;
+                    buf = Vec::new();
+                } else {
+                    buf.extend_from_slice(chunk);
+                }
+            }
+            reader.consume(pos + 1);
+            break;
+        } else {
+            let len = available.len();
+            if !exceeded {
+                if buf.len() + len > max_bytes {
+                    exceeded = true;
+                    buf = Vec::new();
+                } else {
+                    buf.extend_from_slice(available);
+                }
+            }
+            reader.consume(len);
+        }
+    }
+    if exceeded {
+        return Ok(BoundedLine::TooLong);
+    }
+    if buf.ends_with(b"\r") {
+        buf.pop();
+    }
+    let line = String::from_utf8(buf).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    Ok(BoundedLine::Line(line))
+}
 
-    for line_res in stdin.lock().lines() {
-        let line = match line_res {
-            Ok(l) => l,
+fn serve_reader_writer_with_limit<R: BufRead, W: Write>(
+    mut reader: R,
+    mut writer: W,
+    policy: PolicyMode,
+    max_line_bytes: usize,
+) -> Result<(), Box<dyn std::error::Error>> {
+    loop {
+        let line = match read_bounded_line(&mut reader, max_line_bytes) {
+            Ok(BoundedLine::Eof) => break,
+            Ok(BoundedLine::TooLong) => {
+                let err_resp = json!({
+                    "jsonrpc": "2.0",
+                    "id": null,
+                    "error": JsonRpcError::invalid_request(format!(
+                        "JSON-RPC request line exceeds maximum allowed length of {max_line_bytes} bytes"
+                    ))
+                });
+                writeln!(writer, "{}", serde_json::to_string(&err_resp)?)?;
+                writer.flush()?;
+                continue;
+            }
+            Ok(BoundedLine::Line(l)) => l,
             Err(e) => {
                 error!(error = %e, "Failed reading MCP stdin line");
                 break;
@@ -1910,8 +1990,8 @@ pub fn run_stdio_server_with_policy(policy: PolicyMode) -> Result<(), Box<dyn st
             Ok(req) => {
                 if let Some(resp) = handle_jsonrpc_request_with_policy(&req, policy) {
                     let out = serde_json::to_string(&resp)?;
-                    writeln!(stdout, "{out}")?;
-                    stdout.flush()?;
+                    writeln!(writer, "{out}")?;
+                    writer.flush()?;
                 }
             }
             Err(e) => {
@@ -1920,12 +2000,28 @@ pub fn run_stdio_server_with_policy(policy: PolicyMode) -> Result<(), Box<dyn st
                     "id": null,
                     "error": { "code": -32700, "message": format!("Parse error: {e}") }
                 });
-                writeln!(stdout, "{}", serde_json::to_string(&err_resp)?)?;
-                stdout.flush()?;
+                writeln!(writer, "{}", serde_json::to_string(&err_resp)?)?;
+                writer.flush()?;
             }
         }
     }
     Ok(())
+}
+
+pub fn run_stdio_server() -> Result<(), Box<dyn std::error::Error>> {
+    run_stdio_server_with_policy(PolicyMode::ReadOnlyOnly)
+}
+
+pub fn run_stdio_server_with_policy(policy: PolicyMode) -> Result<(), Box<dyn std::error::Error>> {
+    info!(
+        server = SERVER_NAME,
+        version = SERVER_VERSION,
+        ?policy,
+        "Starting chrome2rust MCP stdio server"
+    );
+    let stdin = std::io::stdin();
+    let stdout = std::io::stdout();
+    serve_reader_writer_with_limit(stdin.lock(), stdout.lock(), policy, MAX_JSONRPC_LINE_BYTES)
 }
 
 #[cfg(test)]
