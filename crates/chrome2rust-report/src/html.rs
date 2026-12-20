@@ -431,9 +431,17 @@ pre.codebox {
     document.body.classList.toggle('light');
   });
 
+  function neutralizeCsvCell(v) {
+    const s = String(v ?? '');
+    if (/^[=+\-@\t\r]/.test(s) || /^[ \t\r\n]+[=+\-@\t\r]/.test(s)) {
+      return "'" + s;
+    }
+    return s;
+  }
+
   document.getElementById('exportCsvBtn').addEventListener('click', () => {
     if (!state.lastTableHeaders.length) return;
-    const csvCell = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const csvCell = v => '"' + neutralizeCsvCell(v).replace(/"/g, '""') + '"';
     const lines = [state.lastTableHeaders.map(csvCell).join(',')];
     for (const r of state.lastTableRows) {
       lines.push(r.map(csvCell).join(','));
@@ -1049,3 +1057,19 @@ pre.codebox {
 </body>
 </html>
 "##;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn csv_export_neutralizes_formula_leading_cells() {
+        let expected_cell = r#"const csvCell = v => '"' + neutralizeCsvCell(v).replace(/"/g, '""') + '"';"#;
+        let unneutralized_cell = r#"const csvCell = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';"#;
+        assert!(HTML_TEMPLATE.contains("function neutralizeCsvCell(v)"));
+        assert!(HTML_TEMPLATE.contains(expected_cell));
+        assert!(HTML_TEMPLATE.contains(r"/^[=+\-@\t\r]/.test(s)"));
+        assert!(HTML_TEMPLATE.contains(r"/^[ \t\r\n]+[=+\-@\t\r]/.test(s)"));
+        assert!(!HTML_TEMPLATE.contains(unneutralized_cell));
+    }
+}
