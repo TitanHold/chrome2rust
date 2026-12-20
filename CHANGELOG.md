@@ -8,6 +8,7 @@ and releases follow **GUAP Policy G10** (`YYYY.MM.DD-<h4>` Git tags; Cargo SemVe
 ## [Unreleased]
 
 ### Added & Changed
+- **MSRV Alignment (`1.92`)**: Aligned declared `rust-version` and current docs from `1.89` to `1.92` to match resolved `rfd 0.18.0` (`rust-version = "1.92"`).
 - **MCP Pre-Execution Schema Validation & `guap/rollback` (`chrome2rust-mcp`, `chrome2rust-cache`)**:
   - Advertises `capabilities.experimental.guapRollback = true` in `initialize` while preserving the exact 29-tool surface (`27` read-only + `2` mutating).
   - Enforces `-32003` policy refusals before `-32602` `validate_against_schema` validation across both legacy tools and `guap-mcp` registry tools (including pre-registry `enforce_conditional_carve_policy` for `extract_dir`), and aligns schemas (`sort: ["string", "array"]` and `browser` across all 21 `BrowserTableAction` tools, plus `dry_run`/`confirm_destructive` on legacy schemas).
