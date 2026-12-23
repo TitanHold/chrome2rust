@@ -376,3 +376,62 @@ fn test_carve_video_orphan_timestamp_prefix_segments_and_init_reassembly() {
     expected.extend_from_slice(seg2);
     assert_eq!(out_bytes, expected);
 }
+
+#[test]
+fn test_carve_video_http_206_extreme_and_inverted_content_range_no_panic() {
+    let dir = TempDir::new().unwrap();
+    let cache_dir = dir.path().join("Cache").join("Cache_Data");
+    std::fs::create_dir_all(&cache_dir).unwrap();
+
+    let chunk_a = b"\x00\x00\x00\x10ftypmp42\x00\x00\x00\x00";
+    let chunk_b = b"\x00\x00\x00\x10moofOVERFLOW";
+
+    // Two HTTP 206 chunks for the same URL, one with start = usize::MAX (would overflow `start + chunk.len()`)
+    write_simple_entry_with_headers(
+        &cache_dir.join("4000000000000001_0"),
+        "https://overflow.video.test/clip.mp4?part=1",
+        &format!(
+            "HTTP/1.1 206 Partial Content\0Content-Type: video/mp4\0Content-Range: bytes 0-{}/100\0\0",
+            chunk_a.len() - 1
+        ),
+        chunk_a,
+    );
+    write_simple_entry_with_headers(
+        &cache_dir.join("4000000000000002_0"),
+        "https://overflow.video.test/clip.mp4?part=2",
+        &format!(
+            "HTTP/1.1 206 Partial Content\0Content-Type: video/mp4\0Content-Range: bytes {0}-{0}/*\0\0",
+            usize::MAX
+        ),
+        chunk_b,
+    );
+
+    // Two HTTP 206 chunks with inverted Content-Range (end < start) must be rejected from range reassembly
+    write_simple_entry_with_headers(
+        &cache_dir.join("4000000000000003_0"),
+        "https://inverted.video.test/clip.mp4?part=1",
+        "HTTP/1.1 206 Partial Content\0Content-Type: video/mp4\0Content-Range: bytes 200-100/300\0\0",
+        chunk_a,
+    );
+    write_simple_entry_with_headers(
+        &cache_dir.join("4000000000000004_0"),
+        "https://inverted.video.test/clip.mp4?part=2",
+        "HTTP/1.1 206 Partial Content\0Content-Type: video/mp4\0Content-Range: bytes 300-200/400\0\0",
+        chunk_b,
+    );
+
+    let (records, _) = carve_video(&[cache_dir], None);
+    let reassembled = records
+        .iter()
+        .find(|r| r.url == "https://overflow.video.test/clip.mp4")
+        .expect("extreme Content-Range URL should reassemble cleanly without panic");
+    assert!(reassembled.reassembled);
+    assert_eq!(reassembled.file_size, (chunk_a.len() + chunk_b.len()) as u64);
+
+    assert!(
+        !records
+            .iter()
+            .any(|r| r.url == "https://inverted.video.test/clip.mp4" && r.reassembled),
+        "inverted Content-Range entries must not be range-reassembled"
+    );
+}
