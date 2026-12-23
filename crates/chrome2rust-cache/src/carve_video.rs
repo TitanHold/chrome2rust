@@ -549,6 +549,9 @@ fn parse_content_range(item: &UnifiedCacheItem) -> Option<(usize, usize, Option<
     let (s_str, e_str) = range_part.split_once('-')?;
     let start: usize = s_str.trim().parse().ok()?;
     let end: usize = e_str.trim().parse().ok()?;
+    if end < start {
+        return None;
+    }
     let total = total_part.trim().parse::<usize>().ok();
     Some((start, end, total))
 }
@@ -775,11 +778,11 @@ pub fn carve_video(paths: &[PathBuf], extract_dir: Option<&Path>) -> (Vec<VideoC
                 let skip = written_up_to - *start;
                 if skip < chunk.len() && combined.len().saturating_add(chunk.len() - skip) <= MAX_REASSEMBLE_BYTES {
                     combined.extend_from_slice(&chunk[skip..]);
-                    written_up_to += chunk.len() - skip;
+                    written_up_to = written_up_to.saturating_add(chunk.len() - skip);
                 }
             } else if combined.len().saturating_add(chunk.len()) <= MAX_REASSEMBLE_BYTES {
                 combined.extend_from_slice(chunk);
-                written_up_to = *start + chunk.len();
+                written_up_to = start.saturating_add(chunk.len());
             }
             consumed.insert(*idx);
         }
