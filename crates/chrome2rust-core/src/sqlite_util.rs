@@ -12,15 +12,134 @@ pub struct ForensicSqlite {
     _temp_dir: TempDir,
 }
 
-impl ForensicSqlite {
-    pub fn open_snapshot(db_path: &Path) -> Result<Self, ChromeError> {
-        if !db_path.is_file() {
-            return Err(ChromeError::NotFound(db_path.display().to_string()));
+const MAX_SNAPSHOT_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024; // 2 GiB safety cap
+
+#[cfg(all(
+    any(target_os = "linux", target_os = "android"),
+    any(target_arch = "aarch64", target_arch = "arm")
+))]
+const UNIX_O_NOFOLLOW: i32 = 0x8000;
+#[cfg(all(
+    any(target_os = "linux", target_os = "android"),
+    not(any(target_arch = "aarch64", target_arch = "arm"))
+))]
+const UNIX_O_NOFOLLOW: i32 = 0x20000;
+#[cfg(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
+const UNIX_O_NOFOLLOW: i32 = 0x0100;
+#[cfg(all(
+    unix,
+    not(any(
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly"
+    ))
+))]
+const UNIX_O_NOFOLLOW: i32 = 0;
+
+fn is_symlink_or_reparse(meta: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        meta.file_type().is_symlink() || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0)
+    }
+    #[cfg(not(windows))]
+    {
+        meta.file_type().is_symlink()
+    }
+}
+
+fn copy_regular_file_bounded(src: &Path, dst: &Path, max_bytes: u64) -> Result<u64, ChromeError> {
+    use std::io::{Read, Write};
+    let meta = std::fs::symlink_metadata(src).map_err(|e| ChromeError::Io {
+        path: src.display().to_string(),
+        source: e,
+    })?;
+    if is_symlink_or_reparse(&meta) || !meta.file_type().is_file() {
+        return Err(ChromeError::InvalidFormat(format!(
+            "Refusing symlink or non-regular SQLite file: {}",
+            src.display()
+        )));
+    }
+    if meta.len() > max_bytes {
+        return Err(ChromeError::InvalidFormat(format!(
+            "SQLite file exceeds {} byte snapshot limit: {}",
+            max_bytes,
+            src.display()
+        )));
+    }
+    let mut open_opts = std::fs::OpenOptions::new();
+    open_opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        if UNIX_O_NOFOLLOW != 0 {
+            open_opts.custom_flags(UNIX_O_NOFOLLOW);
         }
-        let meta = std::fs::metadata(db_path).map_err(|e| ChromeError::Io {
-            path: db_path.display().to_string(),
+    }
+    let mut reader = open_opts.open(src).map_err(|e| ChromeError::Io {
+        path: src.display().to_string(),
+        source: e,
+    })?;
+    let mut writer = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(dst)
+        .map_err(|e| ChromeError::Io {
+            path: dst.display().to_string(),
             source: e,
         })?;
+    let mut limited = (&mut reader).take(max_bytes.saturating_add(1));
+    let copied = std::io::copy(&mut limited, &mut writer).map_err(|e| ChromeError::Io {
+        path: src.display().to_string(),
+        source: e,
+    })?;
+    if copied > max_bytes {
+        return Err(ChromeError::InvalidFormat(format!(
+            "SQLite file grew beyond {} byte snapshot limit: {}",
+            max_bytes,
+            src.display()
+        )));
+    }
+    writer.flush().map_err(|e| ChromeError::Io {
+        path: dst.display().to_string(),
+        source: e,
+    })?;
+    Ok(copied)
+}
+
+impl ForensicSqlite {
+    pub fn open_snapshot(db_path: &Path) -> Result<Self, ChromeError> {
+        let meta = match std::fs::symlink_metadata(db_path) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(ChromeError::NotFound(db_path.display().to_string()));
+            }
+            Err(e) => {
+                return Err(ChromeError::Io {
+                    path: db_path.display().to_string(),
+                    source: e,
+                });
+            }
+        };
+        if is_symlink_or_reparse(&meta) || !meta.file_type().is_file() {
+            return Err(ChromeError::InvalidFormat(format!(
+                "Refusing symlink or non-regular SQLite database: {}",
+                db_path.display()
+            )));
+        }
         if meta.len() < 16 {
             return Err(ChromeError::InvalidFormat(format!(
                 "SQLite file too small ({} bytes): {}",
@@ -40,23 +159,43 @@ impl ForensicSqlite {
             .unwrap_or_else(|| "db.sqlite".to_string());
         let dest_db = temp_dir.path().join(&file_name);
 
-        std::fs::copy(db_path, &dest_db).map_err(|e| ChromeError::Io {
-            path: db_path.display().to_string(),
-            source: e,
-        })?;
+        copy_regular_file_bounded(db_path, &dest_db, MAX_SNAPSHOT_FILE_BYTES)?;
 
         for suffix in ["-wal", "-shm", "-journal"] {
             let sidecar_src = std::path::PathBuf::from(format!("{}{}", db_path.display(), suffix));
-            if sidecar_src.is_file() {
-                let sidecar_dst = std::path::PathBuf::from(format!("{}{}", dest_db.display(), suffix));
-                let _ = std::fs::copy(&sidecar_src, &sidecar_dst);
+            match std::fs::symlink_metadata(&sidecar_src) {
+                Ok(sm) => {
+                    if is_symlink_or_reparse(&sm) || !sm.file_type().is_file() {
+                        return Err(ChromeError::InvalidFormat(format!(
+                            "Refusing symlink or non-regular SQLite sidecar: {}",
+                            sidecar_src.display()
+                        )));
+                    }
+                    let sidecar_dst = std::path::PathBuf::from(format!("{}{}", dest_db.display(), suffix));
+                    if let Err(e) = copy_regular_file_bounded(&sidecar_src, &sidecar_dst, MAX_SNAPSHOT_FILE_BYTES) {
+                        // Ignore a vanishing sidecar raced with browser checkpoint/unlink, propagate real I/O errors.
+                        if matches!(&e, ChromeError::Io { source, .. } if source.kind() == std::io::ErrorKind::NotFound)
+                        {
+                            continue;
+                        }
+                        return Err(e);
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    return Err(ChromeError::Io {
+                        path: sidecar_src.display().to_string(),
+                        source: e,
+                    });
+                }
             }
         }
 
-        // Open RW on the *temp copy* first ONLY if WAL/journal exists so SQLite recovers uncommitted WAL frames,
-        // or open RO directly if no WAL/journal exists. Original files on disk are NEVER touched.
+        // Open RW on the *temp copy* when WAL or rollback journal exists so SQLite recovers uncommitted frames.
+        // Original files on disk are NEVER touched.
         let has_wal = Path::new(&format!("{}-wal", dest_db.display())).is_file();
-        let flags = if has_wal {
+        let has_journal = Path::new(&format!("{}-journal", dest_db.display())).is_file();
+        let flags = if has_wal || has_journal {
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX
         } else {
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX
@@ -67,8 +206,8 @@ impl ForensicSqlite {
             message: e.to_string(),
         })?;
 
-        if has_wal {
-            let _ = conn.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |_| Ok(()));
+        if has_wal && let Err(e) = conn.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |_| Ok(())) {
+            tracing::warn!(path = %db_path.display(), error = %e, "SQLite WAL checkpoint failed on snapshot");
         }
 
         Ok(Self {

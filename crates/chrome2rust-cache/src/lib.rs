@@ -26,6 +26,181 @@ use walkdir::WalkDir;
 use self::decompress::decompress_payload_for_type;
 use self::pickle::{HttpResponseMetadata, ParsedCertSummary, ParsedHeader};
 
+pub(crate) const MAX_CACHE_FILE_READ_BYTES: u64 = 256 * 1024 * 1024; // 256 MiB cap per cache file
+
+#[cfg(all(
+    any(target_os = "linux", target_os = "android"),
+    any(target_arch = "aarch64", target_arch = "arm")
+))]
+pub(crate) const UNIX_O_NOFOLLOW: i32 = 0x8000;
+#[cfg(all(
+    any(target_os = "linux", target_os = "android"),
+    not(any(target_arch = "aarch64", target_arch = "arm"))
+))]
+pub(crate) const UNIX_O_NOFOLLOW: i32 = 0x20000;
+#[cfg(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
+pub(crate) const UNIX_O_NOFOLLOW: i32 = 0x0100;
+#[cfg(all(
+    unix,
+    not(any(
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly"
+    ))
+))]
+pub(crate) const UNIX_O_NOFOLLOW: i32 = 0;
+
+pub(crate) fn is_symlink_or_reparse(meta: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        meta.file_type().is_symlink() || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0)
+    }
+    #[cfg(not(windows))]
+    {
+        meta.file_type().is_symlink()
+    }
+}
+
+pub(crate) fn read_regular_file_capped_in_root(
+    root: Option<&std::path::Path>,
+    path: &std::path::Path,
+    max_bytes: u64,
+) -> Result<Vec<u8>, ChromeError> {
+    use std::io::Read;
+    let meta = std::fs::symlink_metadata(path).map_err(|e| ChromeError::Io {
+        path: path.display().to_string(),
+        source: e,
+    })?;
+    if is_symlink_or_reparse(&meta) || !meta.file_type().is_file() {
+        return Err(ChromeError::InvalidFormat(format!(
+            "Refusing symlink or non-regular cache file: {}",
+            path.display()
+        )));
+    }
+    if meta.len() > max_bytes {
+        return Err(ChromeError::InvalidFormat(format!(
+            "Cache file {} ({} bytes) exceeds {} byte limit",
+            path.display(),
+            meta.len(),
+            max_bytes
+        )));
+    }
+    if let Some(root_dir) = root {
+        let canon_root = std::fs::canonicalize(root_dir).map_err(|e| ChromeError::Io {
+            path: root_dir.display().to_string(),
+            source: e,
+        })?;
+        let canon_path = std::fs::canonicalize(path).map_err(|e| ChromeError::Io {
+            path: path.display().to_string(),
+            source: e,
+        })?;
+        if !canon_path.starts_with(&canon_root) {
+            return Err(ChromeError::InvalidFormat(format!(
+                "Cache file {} escapes cache root {}",
+                path.display(),
+                root_dir.display()
+            )));
+        }
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        if UNIX_O_NOFOLLOW != 0 {
+            opts.custom_flags(UNIX_O_NOFOLLOW);
+        }
+    }
+    let file = opts.open(path).map_err(|e| ChromeError::Io {
+        path: path.display().to_string(),
+        source: e,
+    })?;
+    let mut buf = Vec::with_capacity(meta.len().min(max_bytes) as usize);
+    file.take(max_bytes.saturating_add(1))
+        .read_to_end(&mut buf)
+        .map_err(|e| ChromeError::Io {
+            path: path.display().to_string(),
+            source: e,
+        })?;
+    if (buf.len() as u64) > max_bytes {
+        return Err(ChromeError::InvalidFormat(format!(
+            "Cache file {} grew beyond {} byte read cap",
+            path.display(),
+            max_bytes
+        )));
+    }
+    Ok(buf)
+}
+
+pub(crate) fn open_new_file_no_symlink(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+        if UNIX_O_NOFOLLOW != 0 {
+            opts.custom_flags(UNIX_O_NOFOLLOW);
+        }
+    }
+    opts.open(path)
+}
+
+pub(crate) fn ensure_no_symlink_under_root(root: &std::path::Path, target: &std::path::Path) -> std::io::Result<()> {
+    let parent = target.parent().unwrap_or(root);
+    std::fs::create_dir_all(root)?;
+    let canon_root = std::fs::canonicalize(root)?;
+    let rel = parent.strip_prefix(root).map_err(|_| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "output path '{}' escapes output directory '{}'",
+                target.display(),
+                root.display()
+            ),
+        )
+    })?;
+    let mut cur = canon_root.clone();
+    for comp in rel.components() {
+        let std::path::Component::Normal(seg) = comp else {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "non-normal path component rejected in output path",
+            ));
+        };
+        cur.push(seg);
+        match std::fs::symlink_metadata(&cur) {
+            Ok(meta) => {
+                if is_symlink_or_reparse(&meta) || !meta.file_type().is_dir() {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        format!("refusing symlink or non-directory ancestor '{}'", cur.display()),
+                    ));
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::create_dir(&cur)?;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CacheBackendKind {

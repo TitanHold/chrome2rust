@@ -113,6 +113,11 @@ pub fn parse_plist(bytes: &[u8]) -> Result<PlistValue, ChromeError> {
     if bytes.starts_with(b"bplist00") {
         parse_bplist00(bytes)
     } else {
+        if bytes.len() > MAX_PLIST_DECODED_BYTES {
+            return Err(ChromeError::InvalidFormat(format!(
+                "XML plist exceeds maximum allowed size ({MAX_PLIST_DECODED_BYTES} bytes)"
+            )));
+        }
         let text = std::str::from_utf8(bytes)
             .map_err(|e| ChromeError::InvalidFormat(format!("invalid UTF-8 XML plist: {e}")))?;
         parse_xml_plist(text)
@@ -281,11 +286,19 @@ impl<'a> BplistCtx<'a> {
                     i64::from_be_bytes(slice.try_into().unwrap())
                 } else if len <= 4 {
                     read_be_uint(slice)? as i64
+                } else if len == 16 {
+                    let raw = i128::from_be_bytes(
+                        slice
+                            .try_into()
+                            .map_err(|_| ChromeError::InvalidFormat("invalid 16-byte bplist00 int".into()))?,
+                    );
+                    i64::try_from(raw).map_err(|_| {
+                        ChromeError::InvalidFormat(format!("bplist00 16-byte integer {raw} overflows i64"))
+                    })?
                 } else {
-                    // 16-byte integer -> truncate to signed i64
-                    let mut buf = [0u8; 8];
-                    buf.copy_from_slice(&slice[slice.len() - 8..]);
-                    i64::from_be_bytes(buf)
+                    return Err(ChromeError::InvalidFormat(format!(
+                        "unsupported bplist00 integer byte width {len}"
+                    )));
                 };
                 Ok(PlistValue::Integer(val))
             }
@@ -310,9 +323,9 @@ impl<'a> BplistCtx<'a> {
                     return Err(ChromeError::InvalidFormat("invalid bplist00 date".into()));
                 }
                 let secs = f64::from_be_bytes(self.bytes[off + 1..off + 9].try_into().unwrap());
-                let dt = cf_absolute_time_to_datetime(secs).unwrap_or_else(|| {
-                    DateTime::<Utc>::from_timestamp(CF_ABSOLUTE_EPOCH_OFFSET_SECS as i64, 0).unwrap()
-                });
+                let dt = cf_absolute_time_to_datetime(secs).ok_or_else(|| {
+                    ChromeError::InvalidFormat(format!("invalid or out-of-range bplist00 date: {secs}"))
+                })?;
                 Ok(PlistValue::Date(dt))
             }
             0x40 => {
@@ -562,6 +575,8 @@ enum XmlContainer {
 fn parse_xml_plist(text: &str) -> Result<PlistValue, ChromeError> {
     let mut stack: Vec<XmlContainer> = Vec::new();
     let mut root: Option<PlistValue> = None;
+    let mut remaining_nodes = MAX_PLIST_DECODED_NODES;
+    let mut remaining_bytes = MAX_PLIST_DECODED_BYTES;
     let bytes = text.as_bytes();
     let mut i = 0usize;
 
@@ -617,7 +632,13 @@ fn parse_xml_plist(text: &str) -> Result<PlistValue, ChromeError> {
                     let XmlContainer::Dict { map, .. } = top else {
                         return Err(ChromeError::InvalidFormat("mismatched </dict>".into()));
                     };
-                    push_xml_value(PlistValue::Dict(map), &mut stack, &mut root)?;
+                    push_xml_value(
+                        PlistValue::Dict(map),
+                        &mut stack,
+                        &mut root,
+                        &mut remaining_nodes,
+                        &mut remaining_bytes,
+                    )?;
                 }
                 "array" => {
                     let top = stack
@@ -626,7 +647,13 @@ fn parse_xml_plist(text: &str) -> Result<PlistValue, ChromeError> {
                     let XmlContainer::Array(arr) = top else {
                         return Err(ChromeError::InvalidFormat("mismatched </array>".into()));
                     };
-                    push_xml_value(PlistValue::Array(arr), &mut stack, &mut root)?;
+                    push_xml_value(
+                        PlistValue::Array(arr),
+                        &mut stack,
+                        &mut root,
+                        &mut remaining_nodes,
+                        &mut remaining_bytes,
+                    )?;
                 }
                 _ => {}
             }
@@ -642,7 +669,13 @@ fn parse_xml_plist(text: &str) -> Result<PlistValue, ChromeError> {
                     ));
                 }
                 if self_closing {
-                    push_xml_value(PlistValue::Dict(BTreeMap::new()), &mut stack, &mut root)?;
+                    push_xml_value(
+                        PlistValue::Dict(BTreeMap::new()),
+                        &mut stack,
+                        &mut root,
+                        &mut remaining_nodes,
+                        &mut remaining_bytes,
+                    )?;
                 } else {
                     stack.push(XmlContainer::Dict {
                         map: BTreeMap::new(),
@@ -657,13 +690,31 @@ fn parse_xml_plist(text: &str) -> Result<PlistValue, ChromeError> {
                     ));
                 }
                 if self_closing {
-                    push_xml_value(PlistValue::Array(Vec::new()), &mut stack, &mut root)?;
+                    push_xml_value(
+                        PlistValue::Array(Vec::new()),
+                        &mut stack,
+                        &mut root,
+                        &mut remaining_nodes,
+                        &mut remaining_bytes,
+                    )?;
                 } else {
                     stack.push(XmlContainer::Array(Vec::new()));
                 }
             }
-            "true" => push_xml_value(PlistValue::Bool(true), &mut stack, &mut root)?,
-            "false" => push_xml_value(PlistValue::Bool(false), &mut stack, &mut root)?,
+            "true" => push_xml_value(
+                PlistValue::Bool(true),
+                &mut stack,
+                &mut root,
+                &mut remaining_nodes,
+                &mut remaining_bytes,
+            )?,
+            "false" => push_xml_value(
+                PlistValue::Bool(false),
+                &mut stack,
+                &mut root,
+                &mut remaining_nodes,
+                &mut remaining_bytes,
+            )?,
             "key" | "string" | "integer" | "real" | "date" | "data" => {
                 let inner = if self_closing {
                     String::new()
@@ -678,13 +729,17 @@ fn parse_xml_plist(text: &str) -> Result<PlistValue, ChromeError> {
                 };
 
                 if tag_name == "key" {
+                    consume_byte_budget(&mut remaining_bytes, inner.len())?;
                     let Some(XmlContainer::Dict { pending_key, .. }) = stack.last_mut() else {
                         return Err(ChromeError::InvalidFormat("<key> outside <dict>".into()));
                     };
                     *pending_key = Some(inner);
                 } else {
                     let val = match tag_name {
-                        "string" => PlistValue::String(inner),
+                        "string" => {
+                            consume_byte_budget(&mut remaining_bytes, inner.len())?;
+                            PlistValue::String(inner)
+                        }
                         "integer" => {
                             let n = inner
                                 .trim()
@@ -705,10 +760,14 @@ fn parse_xml_plist(text: &str) -> Result<PlistValue, ChromeError> {
                                 .map_err(|_| ChromeError::InvalidFormat(format!("invalid plist date '{inner}'")))?;
                             PlistValue::Date(dt)
                         }
-                        "data" => PlistValue::Data(decode_base64_ws(&inner)?),
+                        "data" => {
+                            let decoded = decode_base64_ws(&inner)?;
+                            consume_byte_budget(&mut remaining_bytes, decoded.len())?;
+                            PlistValue::Data(decoded)
+                        }
                         _ => unreachable!(),
                     };
-                    push_xml_value(val, &mut stack, &mut root)?;
+                    push_xml_value(val, &mut stack, &mut root, &mut remaining_nodes, &mut remaining_bytes)?;
                 }
             }
             _ => {}
@@ -726,7 +785,16 @@ fn push_xml_value(
     val: PlistValue,
     stack: &mut [XmlContainer],
     root: &mut Option<PlistValue>,
+    remaining_nodes: &mut usize,
+    remaining_bytes: &mut usize,
 ) -> Result<(), ChromeError> {
+    if *remaining_nodes == 0 {
+        return Err(ChromeError::InvalidFormat(format!(
+            "XML plist exceeded maximum decoded node budget ({MAX_PLIST_DECODED_NODES})"
+        )));
+    }
+    *remaining_nodes -= 1;
+    consume_byte_budget(remaining_bytes, 16)?;
     match stack.last_mut() {
         Some(XmlContainer::Array(arr)) => {
             arr.push(val);
@@ -1016,5 +1084,19 @@ mod tests {
 
         let xml_unclosed_arr = r#"<plist><dict><key>a</key><string>1</string></dict><array>"#;
         assert!(parse_plist(xml_unclosed_arr.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn test_xml_plist_enforces_node_budget() {
+        let mut xml = String::from("<plist><array>");
+        for _ in 0..250_005 {
+            xml.push_str("<true/>");
+        }
+        xml.push_str("</array></plist>");
+        let err = parse_plist(xml.as_bytes()).unwrap_err();
+        assert!(
+            err.to_string().contains("node budget"),
+            "expected node budget error, got: {err}"
+        );
     }
 }

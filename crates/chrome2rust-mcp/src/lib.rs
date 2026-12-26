@@ -40,6 +40,174 @@ const MAX_SNAPSHOT_ID_LEN: usize = 128;
 const ROLLBACK_FILE_SUFFIX: &str = ".rollback.json";
 static ROLLBACK_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
+#[cfg(all(
+    any(target_os = "linux", target_os = "android"),
+    any(target_arch = "aarch64", target_arch = "arm")
+))]
+const UNIX_O_NOFOLLOW: i32 = 0x8000;
+#[cfg(all(
+    any(target_os = "linux", target_os = "android"),
+    not(any(target_arch = "aarch64", target_arch = "arm"))
+))]
+const UNIX_O_NOFOLLOW: i32 = 0x20000;
+#[cfg(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
+const UNIX_O_NOFOLLOW: i32 = 0x0100;
+#[cfg(all(
+    unix,
+    not(any(
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly"
+    ))
+))]
+const UNIX_O_NOFOLLOW: i32 = 0;
+
+fn apply_open_no_symlink(opts: &mut OpenOptions) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        if UNIX_O_NOFOLLOW != 0 {
+            opts.custom_flags(UNIX_O_NOFOLLOW);
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        opts.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+}
+
+fn is_symlink_or_reparse(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        meta.file_type().is_symlink() || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0)
+    }
+    #[cfg(not(windows))]
+    {
+        meta.file_type().is_symlink()
+    }
+}
+
+fn same_file_identity(a: &fs::Metadata, b: &fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        a.dev() == b.dev() && a.ino() == b.ino()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (a, b);
+        true
+    }
+}
+
+fn write_bytes_atomic_no_symlink(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Ok(meta) = fs::symlink_metadata(path)
+        && (is_symlink_or_reparse(&meta) || !meta.file_type().is_file())
+    {
+        return Err(format!(
+            "refusing to overwrite symlink or non-regular file '{}'",
+            path.display()
+        ));
+    }
+    let parent = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    fs::create_dir_all(parent)
+        .map_err(|e| format!("failed creating parent directory for '{}': {e}", path.display()))?;
+    let seq = ROLLBACK_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let fname = path.file_name().and_then(|s| s.to_str()).unwrap_or("restore");
+    let tmp_path = parent.join(format!(".{fname}.{}.{nanos}.{seq}.tmp", std::process::id()));
+    let write_res = (|| -> std::io::Result<()> {
+        let mut opts = OpenOptions::new();
+        opts.write(true).create_new(true);
+        apply_open_no_symlink(&mut opts);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(&tmp_path)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        Ok(())
+    })();
+    if let Err(e) = write_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("failed staging restore file for '{}': {e}", path.display()));
+    }
+    if let Ok(meta) = fs::symlink_metadata(path)
+        && (is_symlink_or_reparse(&meta) || !meta.file_type().is_file())
+    {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!(
+            "refusing to overwrite symlink or non-regular file '{}'",
+            path.display()
+        ));
+    }
+    if let Err(e) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("failed restoring '{}': {e}", path.display()));
+    }
+    Ok(())
+}
+
+fn check_protected_roots(path_str: &str, protected_roots: &[PathBuf]) -> Result<(), Value> {
+    if protected_roots.is_empty() {
+        return Ok(());
+    }
+    let candidate = Path::new(path_str);
+    for root in protected_roots {
+        if guap_table::try_is_inside_root(candidate, root).unwrap_or(true) {
+            return Err(json!({
+                "code": -32003,
+                "message": format!(
+                    "SAFETY REFUSAL: path '{path_str}' falls inside protected root '{}' (or could not be safely validated)",
+                    root.display()
+                )
+            }));
+        }
+    }
+    Ok(())
+}
+
+fn validate_write_targets_against_roots(args: &Value, keys: &[&str], protected_roots: &[PathBuf]) -> Result<(), Value> {
+    if protected_roots.is_empty() {
+        return Ok(());
+    }
+    for key in keys {
+        if let Some(p) = args
+            .get(*key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            check_protected_roots(p, protected_roots)?;
+        }
+    }
+    Ok(())
+}
+
 fn validate_snapshot_id(snapshot_id: &str) -> bool {
     !snapshot_id.is_empty()
         && snapshot_id.len() <= MAX_SNAPSHOT_ID_LEN
@@ -197,7 +365,7 @@ fn read_verified_snapshot_file(
             snapshot.snapshot_id
         ))
     })?;
-    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+    if is_symlink_or_reparse(&meta) || !meta.file_type().is_file() {
         return Err(JsonRpcError::policy_denied(format!(
             "SAFETY REFUSAL: rollback snapshot '{}' is not a regular file",
             snapshot.snapshot_id
@@ -209,7 +377,10 @@ fn read_verified_snapshot_file(
             snapshot.snapshot_id
         )));
     }
-    let file = fs::File::open(&path).map_err(|_| {
+    let mut open_opts = OpenOptions::new();
+    open_opts.read(true);
+    apply_open_no_symlink(&mut open_opts);
+    let file = open_opts.open(&path).map_err(|_| {
         JsonRpcError::policy_denied(format!(
             "SAFETY REFUSAL: rollback snapshot '{}' could not be opened",
             snapshot.snapshot_id
@@ -221,7 +392,11 @@ fn read_verified_snapshot_file(
             snapshot.snapshot_id
         ))
     })?;
-    if !open_meta.file_type().is_file() || open_meta.len() > MAX_ROLLBACK_RECEIPT_BYTES as u64 {
+    if is_symlink_or_reparse(&open_meta)
+        || !open_meta.file_type().is_file()
+        || !same_file_identity(&meta, &open_meta)
+        || open_meta.len() > MAX_ROLLBACK_RECEIPT_BYTES as u64
+    {
         return Err(JsonRpcError::policy_denied(format!(
             "SAFETY REFUSAL: rollback snapshot '{}' is not a valid bounded regular file",
             snapshot.snapshot_id
@@ -1392,17 +1567,17 @@ fn apply_file_entries_rollback(files: &[Value]) -> Result<(Vec<String>, Vec<Stri
                 .and_then(Value::as_str)
                 .ok_or_else(|| format!("missing prior_bytes_hex for pre-existing file '{path_str}'"))?;
             let bytes = decode_hex(hex)?;
-            if let Some(parent) = path.parent()
-                && !parent.as_os_str().is_empty()
-            {
-                std::fs::create_dir_all(parent)
-                    .map_err(|e| format!("failed creating parent directory for '{path_str}': {e}"))?;
-            }
-            std::fs::write(path, bytes).map_err(|e| format!("failed restoring '{path_str}': {e}"))?;
+            write_bytes_atomic_no_symlink(path, &bytes)?;
             restored.push(path_str.to_string());
-        } else if path.exists() {
-            std::fs::remove_file(path).map_err(|e| format!("failed removing created file '{path_str}': {e}"))?;
-            deleted.push(path_str.to_string());
+        } else if let Ok(meta) = fs::symlink_metadata(path) {
+            if is_symlink_or_reparse(&meta) || meta.file_type().is_file() {
+                fs::remove_file(path).map_err(|e| format!("failed removing created file '{path_str}': {e}"))?;
+                deleted.push(path_str.to_string());
+            } else {
+                return Err(format!(
+                    "refusing to remove non-regular path '{path_str}' during rollback"
+                ));
+            }
         }
     }
     Ok((deleted, restored))
@@ -1838,6 +2013,15 @@ fn handle_jsonrpc_request_with_registry(
     policy: PolicyMode,
     registry: &Mutex<IssuedSnapshotRegistry>,
 ) -> Option<Value> {
+    handle_jsonrpc_request_with_registry_and_roots(req, policy, registry, &[])
+}
+
+fn handle_jsonrpc_request_with_registry_and_roots(
+    req: &Value,
+    policy: PolicyMode,
+    registry: &Mutex<IssuedSnapshotRegistry>,
+    protected_roots: &[PathBuf],
+) -> Option<Value> {
     let id = req.get("id").cloned();
     let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("");
     debug!(method, "Received MCP JSON-RPC request");
@@ -2062,6 +2246,22 @@ fn handle_jsonrpc_request_with_registry(
                         })
                     });
                 }
+                if !protected_roots.is_empty()
+                    && args.get("dry_run").and_then(Value::as_bool) != Some(true)
+                    && let Err(err_obj) = validate_write_targets_against_roots(
+                        args,
+                        &["output_dir", "output", "output_manifest", "export_path", "extract_dir"],
+                        protected_roots,
+                    )
+                {
+                    return id.map(|req_id| {
+                        json!({
+                            "jsonrpc": "2.0",
+                            "id": req_id,
+                            "error": err_obj
+                        })
+                    });
+                }
                 let is_mutating = is_legacy_disk_write(tool_name, args);
                 if let Some(schema) = legacy_tool_schema(tool_name, is_mutating)
                     && let Err(err) = validate_against_schema(&schema, args)
@@ -2146,23 +2346,41 @@ fn handle_jsonrpc_request_with_registry(
                     }
                 }))
             } else {
-                if let Some(args) = params.get("arguments").filter(|v| v.is_object())
-                    && let Err(err_obj) = enforce_conditional_carve_policy(tool_name, args, policy)
-                {
-                    return id.map(|req_id| {
-                        json!({
-                            "jsonrpc": "2.0",
-                            "id": req_id,
-                            "error": err_obj
-                        })
-                    });
+                if let Some(args) = params.get("arguments").filter(|v| v.is_object()) {
+                    if let Err(err_obj) = enforce_conditional_carve_policy(tool_name, args, policy) {
+                        return id.map(|req_id| {
+                            json!({
+                                "jsonrpc": "2.0",
+                                "id": req_id,
+                                "error": err_obj
+                            })
+                        });
+                    }
+                    if !protected_roots.is_empty()
+                        && args.get("dry_run").and_then(Value::as_bool) != Some(true)
+                        && let Err(err_obj) = validate_write_targets_against_roots(
+                            args,
+                            &["extract_dir", "export_path", "output_dir", "output"],
+                            protected_roots,
+                        )
+                    {
+                        return id.map(|req_id| {
+                            json!({
+                                "jsonrpc": "2.0",
+                                "id": req_id,
+                                "error": err_obj
+                            })
+                        });
+                    }
                 }
                 let reg_dry_run = params
                     .get("arguments")
                     .and_then(|a| a.get("dry_run"))
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                let resp = build_guap_registry_with_policy(None, policy).handle_jsonrpc_request(req);
+                let resp = build_guap_registry_with_policy(None, policy)
+                    .with_protected_roots(protected_roots.to_vec())
+                    .handle_jsonrpc_request(req);
                 if !reg_dry_run && let Some(ref r) = resp {
                     record_issued_snapshot_from_rpc_response(registry, r);
                 }
@@ -2241,7 +2459,7 @@ fn serve_reader_writer_with_limit<R: BufRead, W: Write>(
     policy: PolicyMode,
     max_line_bytes: usize,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    serve_reader_writer_with_limit_and_registry(reader, writer, policy, max_line_bytes, issued_snapshots_store())
+    serve_reader_writer_with_limit_and_registry(reader, writer, policy, max_line_bytes, issued_snapshots_store(), &[])
 }
 
 fn serve_reader_writer_with_limit_and_registry<R: BufRead, W: Write>(
@@ -2250,6 +2468,7 @@ fn serve_reader_writer_with_limit_and_registry<R: BufRead, W: Write>(
     policy: PolicyMode,
     max_line_bytes: usize,
     registry: &Mutex<IssuedSnapshotRegistry>,
+    protected_roots: &[PathBuf],
 ) -> Result<(), Box<dyn std::error::Error>> {
     loop {
         let line = match read_bounded_line(&mut reader, max_line_bytes) {
@@ -2278,7 +2497,9 @@ fn serve_reader_writer_with_limit_and_registry<R: BufRead, W: Write>(
         }
         match serde_json::from_str::<Value>(trimmed) {
             Ok(req) => {
-                if let Some(resp) = handle_jsonrpc_request_with_registry(&req, policy, registry) {
+                if let Some(resp) =
+                    handle_jsonrpc_request_with_registry_and_roots(&req, policy, registry, protected_roots)
+                {
                     let out = serde_json::to_string(&resp)?;
                     writeln!(writer, "{out}")?;
                     writer.flush()?;
@@ -2310,6 +2531,14 @@ pub fn run_stdio_server_with_policy_and_rollback_dir(
     policy: PolicyMode,
     rollback_dir: Option<&Path>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    run_stdio_server_with_policy_and_options(policy, rollback_dir, &[])
+}
+
+pub fn run_stdio_server_with_policy_and_options(
+    policy: PolicyMode,
+    rollback_dir: Option<&Path>,
+    protected_roots: &[PathBuf],
+) -> Result<(), Box<dyn std::error::Error>> {
     let registry = match rollback_dir {
         Some(dir) => Mutex::new(IssuedSnapshotRegistry::with_dir(dir)?),
         None => Mutex::new(IssuedSnapshotRegistry::default()),
@@ -2319,11 +2548,19 @@ pub fn run_stdio_server_with_policy_and_rollback_dir(
         version = SERVER_VERSION,
         ?policy,
         rollback_dir = ?rollback_dir,
+        protected_root_count = protected_roots.len(),
         "Starting chrome2rust MCP stdio server"
     );
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
-    serve_reader_writer_with_limit_and_registry(stdin.lock(), stdout.lock(), policy, MAX_JSONRPC_LINE_BYTES, &registry)
+    serve_reader_writer_with_limit_and_registry(
+        stdin.lock(),
+        stdout.lock(),
+        policy,
+        MAX_JSONRPC_LINE_BYTES,
+        &registry,
+        protected_roots,
+    )
 }
 
 #[cfg(test)]
