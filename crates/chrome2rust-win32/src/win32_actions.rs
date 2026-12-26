@@ -10,7 +10,7 @@ impl Win32App {
             &[("CSV (*.csv)", "*.csv")],
         ) {
             let msg = {
-                let mut st = self.state.lock().unwrap();
+                let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 st.ensure_browser_grid_loaded();
                 match st.browser_grid.export_to_path(&dest, guap_export::ExportFormat::Csv) {
                     Ok(m) => format!(
@@ -30,7 +30,7 @@ impl Win32App {
     }
 
     fn trigger_browse_and_load(&self) {
-        let initial = self.state.lock().unwrap().path_input.clone();
+        let initial = self.state.lock().unwrap_or_else(|e| e.into_inner()).path_input.clone();
         if let Ok(Some(folder)) = pick_folder(
             self.wnd.hwnd(),
             "Select Chrome User Data, Profile, or Cache Folder",
@@ -42,7 +42,7 @@ impl Win32App {
 
     fn start_load_path(&self, path: PathBuf) {
         {
-            let mut st = self.state.lock().unwrap();
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             st.decrypt_enabled = self.chk_decrypt.is_checked();
             st.keys_text = self.keys_edit.text().unwrap_or_default();
             st.start_load(path);
@@ -56,7 +56,7 @@ impl Win32App {
     fn load_selected_browser(&self) {
         let idx = self.browser_combo.items().selected_index().unwrap_or(0) as usize;
         let target = {
-            let st = self.state.lock().unwrap();
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             st.discovered_browsers.get(idx).and_then(|b| {
                 if b.user_data_dir.is_dir() {
                     Some(b.user_data_dir.clone())
@@ -81,14 +81,14 @@ impl Win32App {
 
     fn trigger_extract_cache(&self) {
         let sel = self.selected_cache_row_indices();
-        let initial = self.state.lock().unwrap().path_input.clone();
+        let initial = self.state.lock().unwrap_or_else(|e| e.into_inner()).path_input.clone();
         if let Ok(Some(out_dir)) = pick_folder(
             self.wnd.hwnd(),
             "Select Destination Directory for Extracted Cache Payloads",
             Some(&initial),
         ) {
             let msg = {
-                let mut st = self.state.lock().unwrap();
+                let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 let entries: Vec<_> = st
                     .selected_or_filtered_entries(&sel, !sel.is_empty())
                     .into_iter()
@@ -116,7 +116,7 @@ impl Win32App {
             &[filter],
         ) {
             let msg = {
-                let mut st = self.state.lock().unwrap();
+                let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 let entries: Vec<_> = st
                     .selected_or_filtered_entries(&sel, !sel.is_empty())
                     .into_iter()
@@ -164,7 +164,7 @@ impl Win32App {
                 _ => ExportFormat::Csv,
             };
             let msg = {
-                let mut st = self.state.lock().unwrap();
+                let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 let entries: Vec<_> = st
                     .selected_or_filtered_entries(&sel, !sel.is_empty())
                     .into_iter()
@@ -191,7 +191,7 @@ impl Win32App {
             &[("URLs Text File (*.txt)", "*.txt")],
         ) {
             let msg = {
-                let mut st = self.state.lock().unwrap();
+                let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 let urls: Vec<String> = st
                     .selected_or_filtered_entries(&sel, !sel.is_empty())
                     .into_iter()
@@ -220,7 +220,7 @@ impl Win32App {
     }
 
     fn trigger_report(&self, fmt: ReportFormat) {
-        if self.state.lock().unwrap().report.is_none() {
+        if self.state.lock().unwrap_or_else(|e| e.into_inner()).report.is_none() {
             let _ = self.wnd.hwnd().MessageBox(
                 "Load a Chrome User Data or Profile directory before generating reports.",
                 "No Profile Loaded",
@@ -250,7 +250,7 @@ impl Win32App {
 
         if let Some(dest) = target {
             let res = {
-                let mut st = self.state.lock().unwrap();
+                let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 let r = st.write_forensic_report(&dest, fmt);
                 self.refresh_status_bar(&st);
                 r
@@ -281,7 +281,7 @@ impl Win32App {
         .flatten();
 
         let res = {
-            let mut st = self.state.lock().unwrap();
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let r = st.generate_custody(save_dest.as_deref());
             self.refresh_status_bar(&st);
             r
@@ -310,7 +310,7 @@ impl Win32App {
     }
 
     fn toggle_operating_mode(&self) {
-        let current = self.state.lock().unwrap().operating_mode;
+        let current = self.state.lock().unwrap_or_else(|e| e.into_inner()).operating_mode;
         let next = if current.is_admin() {
             chrome2rust_core::mode::OperatingMode::Forensics
         } else {
@@ -327,7 +327,7 @@ impl Win32App {
             chrome2rust_core::mode::OperatingMode::Admin
         };
         {
-            let mut st = self.state.lock().unwrap();
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             st.operating_mode = next;
             st.status_message = if next.is_admin() {
                 "WARNING: Admin / Maintenance mode enabled (standalone cache deletion unlocked).".to_string()
@@ -340,7 +340,7 @@ impl Win32App {
     }
 
     fn trigger_delete_selected(&self) {
-        let mode = self.state.lock().unwrap().operating_mode;
+        let mode = self.state.lock().unwrap_or_else(|e| e.into_inner()).operating_mode;
         if let Err(err) = chrome2rust_core::mode::authorize_admin_delete(mode) {
             let _ = self
                 .wnd
@@ -369,7 +369,7 @@ impl Win32App {
             return;
         }
         let (msg, deleted_ok, reload_path) = {
-            let mut st = self.state.lock().unwrap();
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let entries: Vec<_> = st
                 .selected_or_filtered_entries(&sel, true)
                 .into_iter()
@@ -406,7 +406,7 @@ impl Win32App {
         let self2 = self.clone();
         self.wnd.on().wm_create(move |_| {
             {
-                let st = self2.state.lock().unwrap();
+                let st = self2.state.lock().unwrap_or_else(|e| e.into_inner());
                 self2.suppress_sync.store(true, Ordering::SeqCst);
                 let _ = self2.target_edit.set_text(&st.path_input);
                 self2.chk_decrypt.set_check(st.decrypt_enabled);
@@ -426,13 +426,13 @@ impl Win32App {
             }
 
             let _ = self2.wnd.hwnd().SetTimer(TIMER_POLL_ID, 100, None);
-            let init_mode = self2.state.lock().unwrap().operating_mode;
+            let init_mode = self2.state.lock().unwrap_or_else(|e| e.into_inner()).operating_mode;
             self2.apply_operating_mode_ui(init_mode);
             self2.refresh_all_views();
             self2.layout_active_tab_page(0);
 
             let (init_path, init_pick) = {
-                let mut st = self2.state.lock().unwrap();
+                let mut st = self2.state.lock().unwrap_or_else(|e| e.into_inner());
                 (st.initial_load_path.take(), st.initial_pick)
             };
             if let Some(p) = init_path {
@@ -446,7 +446,7 @@ impl Win32App {
         let self2 = self.clone();
         self.wnd.on().wm_timer(TIMER_POLL_ID, move || {
             let outcome = {
-                let mut st = self2.state.lock().unwrap();
+                let mut st = self2.state.lock().unwrap_or_else(|e| e.into_inner());
                 let out = st.poll_worker();
                 if out.status_changed {
                     self2.refresh_status_bar(&st);
@@ -516,7 +516,7 @@ impl Win32App {
             self.btn_load.on().bn_clicked(move || {
                 app.sync_controls_to_state();
                 let started = {
-                    let mut st = app.state.lock().unwrap();
+                    let mut st = app.state.lock().unwrap_or_else(|e| e.into_inner());
                     let ok = st.start_load_from_input();
                     app.refresh_status_bar(&st);
                     ok
@@ -539,7 +539,7 @@ impl Win32App {
             self.profile_combo.on().cbn_sel_change(move || {
                 let sel = app.profile_combo.items().selected_index().unwrap_or(0);
                 {
-                    let mut st = app.state.lock().unwrap();
+                    let mut st = app.state.lock().unwrap_or_else(|e| e.into_inner());
                     st.selected_profile_idx = if sel == 0 { None } else { Some((sel - 1) as usize) };
                     st.selected_filtered_pos = None;
                     st.rebuild_cache_view();
@@ -588,7 +588,7 @@ impl Win32App {
             let app = self.clone();
             self.cache_pg.filter_edit.on().en_change(move || {
                 app.sync_controls_to_state();
-                app.state.lock().unwrap().apply_cache_filter();
+                app.state.lock().unwrap_or_else(|e| e.into_inner()).apply_cache_filter();
                 app.refresh_cache_list_and_preview();
                 Ok(())
             });
@@ -597,7 +597,7 @@ impl Win32App {
             let app = self.clone();
             self.cache_pg.cat_combo.on().cbn_sel_change(move || {
                 app.sync_controls_to_state();
-                app.state.lock().unwrap().apply_cache_filter();
+                app.state.lock().unwrap_or_else(|e| e.into_inner()).apply_cache_filter();
                 app.refresh_cache_list_and_preview();
                 Ok(())
             });
@@ -606,7 +606,7 @@ impl Win32App {
             let app = self.clone();
             self.cache_pg.chk_no_zero.on().bn_clicked(move || {
                 app.sync_controls_to_state();
-                app.state.lock().unwrap().apply_cache_filter();
+                app.state.lock().unwrap_or_else(|e| e.into_inner()).apply_cache_filter();
                 app.refresh_cache_list_and_preview();
                 Ok(())
             });
@@ -618,7 +618,7 @@ impl Win32App {
         ] {
             let app = self.clone();
             button.on().bn_clicked(move || {
-                app.state.lock().unwrap().preview_mode = mode;
+                app.state.lock().unwrap_or_else(|e| e.into_inner()).preview_mode = mode;
                 app.refresh_cache_list_and_preview();
                 Ok(())
             });
@@ -627,7 +627,7 @@ impl Win32App {
             let app = self.clone();
             self.cache_pg.btn_copy_url.on().bn_clicked(move || {
                 let sel = app.selected_cache_row_indices();
-                let mut st = app.state.lock().unwrap();
+                let mut st = app.state.lock().unwrap_or_else(|e| e.into_inner());
                 let urls: Vec<String> = st
                     .selected_or_filtered_entries(&sel, !sel.is_empty())
                     .into_iter()
@@ -644,7 +644,7 @@ impl Win32App {
             let app = self.clone();
             self.cache_pg.btn_copy_tsv.on().bn_clicked(move || {
                 let sel = app.selected_cache_row_indices();
-                let mut st = app.state.lock().unwrap();
+                let mut st = app.state.lock().unwrap_or_else(|e| e.into_inner());
                 let entries: Vec<_> = st
                     .selected_or_filtered_entries(&sel, !sel.is_empty())
                     .into_iter()
@@ -668,7 +668,7 @@ impl Win32App {
             let app = self.clone();
             self.cache_pg.btn_props.on().bn_clicked(move || {
                 let msg = {
-                    let st = app.state.lock().unwrap();
+                    let st = app.state.lock().unwrap_or_else(|e| e.into_inner());
                     st.selected_cache_entry().map(|e| st.format_entry_properties(e))
                 };
                 if let Some(txt) = msg {
@@ -691,7 +691,7 @@ impl Win32App {
             let app = self.clone();
             self.cache_pg.list.on().lvn_item_changed(move |p| {
                 if p.uNewState.has(co::LVIS::SELECTED) && p.iItem >= 0 {
-                    let mut st = app.state.lock().unwrap();
+                    let mut st = app.state.lock().unwrap_or_else(|e| e.into_inner());
                     st.selected_filtered_pos = Some(p.iItem as usize);
                     if let Some(entry) = st.selected_cache_entry() {
                         let txt = st.format_entry_preview(entry);
@@ -705,7 +705,7 @@ impl Win32App {
             let app = self.clone();
             self.cache_pg.list.on().nm_dbl_clk(move |_| {
                 let msg = {
-                    let st = app.state.lock().unwrap();
+                    let st = app.state.lock().unwrap_or_else(|e| e.into_inner());
                     st.selected_cache_entry().map(|e| st.format_entry_properties(e))
                 };
                 if let Some(txt) = msg {
@@ -734,7 +734,10 @@ impl Win32App {
                 };
                 if let Some(sf) = field {
                     let shift_held = w::GetAsyncKeyState(co::VK::SHIFT);
-                    app.state.lock().unwrap().toggle_sort(sf, shift_held);
+                    app.state
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .toggle_sort(sf, shift_held);
                     app.refresh_cache_list_and_preview();
                 }
                 Ok(())
@@ -865,7 +868,7 @@ impl Win32App {
             let app = self.clone();
             self.browser_pg.list.on().lvn_item_changed(move |p| {
                 if p.uNewState.has(co::LVIS::SELECTED) && p.iItem >= 0 {
-                    let mut st = app.state.lock().unwrap();
+                    let mut st = app.state.lock().unwrap_or_else(|e| e.into_inner());
                     st.browser_grid.selected_row = Some(p.iItem as usize);
                     let txt = st.browser_grid.format_inspector_crlf();
                     let _ = app.browser_pg.inspector.set_text(&txt);
@@ -967,7 +970,7 @@ impl Win32App {
             IDM_COPY_URLS,
             Box::new(|a| {
                 let sel = a.selected_cache_row_indices();
-                let mut st = a.state.lock().unwrap();
+                let mut st = a.state.lock().unwrap_or_else(|e| e.into_inner());
                 let urls: Vec<String> = st
                     .selected_or_filtered_entries(&sel, !sel.is_empty())
                     .into_iter()
@@ -983,7 +986,7 @@ impl Win32App {
             IDM_COPY_TSV,
             Box::new(|a| {
                 let sel = a.selected_cache_row_indices();
-                let mut st = a.state.lock().unwrap();
+                let mut st = a.state.lock().unwrap_or_else(|e| e.into_inner());
                 let entries: Vec<_> = st
                     .selected_or_filtered_entries(&sel, !sel.is_empty())
                     .into_iter()
@@ -1008,7 +1011,7 @@ impl Win32App {
                 if let Ok(txt) = a.cache_pg.inspector.text()
                     && copy_to_clipboard(&txt)
                 {
-                    let mut st = a.state.lock().unwrap();
+                    let mut st = a.state.lock().unwrap_or_else(|e| e.into_inner());
                     st.status_message = "Copied inspector text to clipboard.".to_string();
                     a.refresh_status_bar(&st);
                 }
@@ -1018,7 +1021,7 @@ impl Win32App {
             IDM_ENTRY_PROPS,
             Box::new(|a| {
                 let msg = {
-                    let st = a.state.lock().unwrap();
+                    let st = a.state.lock().unwrap_or_else(|e| e.into_inner());
                     st.selected_cache_entry().map(|e| st.format_entry_properties(e))
                 };
                 if let Some(txt) = msg {
@@ -1035,7 +1038,7 @@ impl Win32App {
             IDM_TOGGLE_ZERO,
             Box::new(|a| {
                 {
-                    let mut st = a.state.lock().unwrap();
+                    let mut st = a.state.lock().unwrap_or_else(|e| e.into_inner());
                     st.hide_zero_length = !st.hide_zero_length;
                     a.cache_pg.chk_no_zero.set_check(st.hide_zero_length);
                     st.apply_cache_filter();
@@ -1046,7 +1049,7 @@ impl Win32App {
         wire_menu(
             IDM_TOGGLE_MILLIS,
             Box::new(|a| {
-                a.state.lock().unwrap().show_millis ^= true;
+                a.state.lock().unwrap_or_else(|e| e.into_inner()).show_millis ^= true;
                 a.refresh_cache_list_and_preview();
                 a.refresh_timeline_tab();
             }),
@@ -1054,7 +1057,7 @@ impl Win32App {
         wire_menu(
             IDM_TOGGLE_DETECTED_EXT,
             Box::new(|a| {
-                let mut st = a.state.lock().unwrap();
+                let mut st = a.state.lock().unwrap_or_else(|e| e.into_inner());
                 st.extract_prefer_detected_ext = !st.extract_prefer_detected_ext;
                 let state_str = if st.extract_prefer_detected_ext { "ON" } else { "OFF" };
                 st.status_message = format!("Extraction prefer detected extension: {state_str}");
@@ -1064,7 +1067,7 @@ impl Win32App {
         wire_menu(
             IDM_TOGGLE_WEBSITE_DIRS,
             Box::new(|a| {
-                let mut st = a.state.lock().unwrap();
+                let mut st = a.state.lock().unwrap_or_else(|e| e.into_inner());
                 st.extract_website_dirs = !st.extract_website_dirs;
                 let state_str = if st.extract_website_dirs { "ON" } else { "OFF" };
                 st.status_message = format!("Extraction website directory structure: {state_str}");
@@ -1074,7 +1077,7 @@ impl Win32App {
         wire_menu(
             IDM_TOGGLE_PEANUTS,
             Box::new(|a| {
-                let mut st = a.state.lock().unwrap();
+                let mut st = a.state.lock().unwrap_or_else(|e| e.into_inner());
                 st.allow_peanuts = !st.allow_peanuts;
                 let state_str = if st.allow_peanuts { "ON" } else { "OFF" };
                 st.status_message =
@@ -1085,21 +1088,21 @@ impl Win32App {
         wire_menu(
             IDM_PREVIEW_AUTO,
             Box::new(|a| {
-                a.state.lock().unwrap().preview_mode = PreviewMode::Auto;
+                a.state.lock().unwrap_or_else(|e| e.into_inner()).preview_mode = PreviewMode::Auto;
                 a.refresh_cache_list_and_preview();
             }),
         );
         wire_menu(
             IDM_PREVIEW_HEADERS,
             Box::new(|a| {
-                a.state.lock().unwrap().preview_mode = PreviewMode::Headers;
+                a.state.lock().unwrap_or_else(|e| e.into_inner()).preview_mode = PreviewMode::Headers;
                 a.refresh_cache_list_and_preview();
             }),
         );
         wire_menu(
             IDM_PREVIEW_HEX,
             Box::new(|a| {
-                a.state.lock().unwrap().preview_mode = PreviewMode::Hex;
+                a.state.lock().unwrap_or_else(|e| e.into_inner()).preview_mode = PreviewMode::Hex;
                 a.refresh_cache_list_and_preview();
             }),
         );

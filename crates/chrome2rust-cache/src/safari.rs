@@ -44,7 +44,8 @@ impl SafariCacheEntry {
         let raw = if let Some(inline) = &self.inline_bytes {
             inline.clone()
         } else if let Some(fp) = &self.fs_cached_path {
-            std::fs::read(fp).unwrap_or_default()
+            crate::read_regular_file_capped_in_root(fp.parent(), fp, crate::MAX_CACHE_FILE_READ_BYTES)
+                .unwrap_or_default()
         } else {
             Vec::new()
         };

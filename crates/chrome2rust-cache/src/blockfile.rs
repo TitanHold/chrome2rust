@@ -90,17 +90,18 @@ pub fn scan_blockfile_cache(dir: &Path, opts: &CacheScanOptions) -> (Vec<CacheEn
     let mut warnings = Vec::new();
 
     let index_path = dir.join("index");
-    let index_bytes = match std::fs::read(&index_path) {
-        Ok(b) => b,
-        Err(e) => {
-            warnings.push(DiagnosticWarning::warn(
-                "blockfile_cache",
-                &index_path,
-                format!("Failed to read blockfile index: {e}"),
-            ));
-            return (entries, warnings);
-        }
-    };
+    let index_bytes =
+        match crate::read_regular_file_capped_in_root(Some(dir), &index_path, crate::MAX_CACHE_FILE_READ_BYTES) {
+            Ok(b) => b,
+            Err(e) => {
+                warnings.push(DiagnosticWarning::warn(
+                    "blockfile_cache",
+                    &index_path,
+                    format!("Failed to read blockfile index: {e}"),
+                ));
+                return (entries, warnings);
+            }
+        };
 
     if index_bytes.len() < INDEX_HEADER_SIZE {
         warnings.push(DiagnosticWarning::warn(
@@ -140,8 +141,9 @@ pub fn scan_blockfile_cache(dir: &Path, opts: &CacheScanOptions) -> (Vec<CacheEn
             let fname = item.file_name().to_string_lossy().to_string();
             if let Some(num_str) = fname.strip_prefix("data_")
                 && let Ok(num) = num_str.parse::<u8>()
-                && item.path().is_file()
-                && let Ok(data) = std::fs::read(item.path())
+                && item.file_type().is_ok_and(|ft| ft.is_file())
+                && let Ok(data) =
+                    crate::read_regular_file_capped_in_root(Some(dir), &item.path(), crate::MAX_CACHE_FILE_READ_BYTES)
                 && data.len() >= BLOCK_HEADER_SIZE
                 && read_u32_le(&data[0..4]) == BLOCK_MAGIC
             {
@@ -309,7 +311,7 @@ pub fn scan_blockfile_cache(dir: &Path, opts: &CacheScanOptions) -> (Vec<CacheEn
                         .content_encoding
                         .as_deref()
                         .is_none_or(|e| e.trim().is_empty() || e.eq_ignore_ascii_case("identity"))
-                        && let Ok(prefix) = read_blockfile_prefix(dir, loc_b, 64 * 1024)
+                        && let Ok(prefix) = read_blockfile_prefix_from_loaded(dir, &block_files, loc_b, 64 * 1024)
                     {
                         detection = detect_content(
                             &prefix,
@@ -395,10 +397,11 @@ fn read_stream_bytes(
     }
     if addr.is_separate_file() {
         let sep_path = dir.join(format!("f_{:06x}", addr.separate_file_id));
-        let mut bytes = std::fs::read(&sep_path).map_err(|e| ChromeError::Io {
-            path: sep_path.display().to_string(),
-            source: e,
-        })?;
+        let mut bytes = crate::read_regular_file_capped_in_root(
+            Some(dir),
+            &sep_path,
+            (byte_len as u64).min(crate::MAX_CACHE_FILE_READ_BYTES),
+        )?;
         if bytes.len() > byte_len {
             bytes.truncate(byte_len);
         }
@@ -409,17 +412,75 @@ fn read_stream_bytes(
     Ok(slice.to_vec())
 }
 
+fn read_blockfile_prefix_from_loaded(
+    cache_dir: &Path,
+    block_files: &HashMap<u8, BlockFile>,
+    loc: &BlockfileDataLocation,
+    max_bytes: usize,
+) -> Result<Vec<u8>, ChromeError> {
+    match loc {
+        BlockfileDataLocation::Block {
+            file_number,
+            start_block,
+            block_size,
+            byte_len,
+        } => {
+            if let Some(bf) = block_files.get(file_number) {
+                let block_offset = (*start_block as usize)
+                    .checked_mul(*block_size)
+                    .ok_or_else(|| ChromeError::InvalidFormat("Blockfile offset overflow".into()))?;
+                let start = BLOCK_HEADER_SIZE
+                    .checked_add(block_offset)
+                    .ok_or_else(|| ChromeError::InvalidFormat("Blockfile start overflow".into()))?;
+                let take = (*byte_len).min(max_bytes);
+                let end = start
+                    .checked_add(take)
+                    .ok_or_else(|| ChromeError::InvalidFormat("Blockfile end overflow".into()))?;
+                if end > bf.data.len() {
+                    return Err(ChromeError::InvalidFormat("Blockfile prefix out of bounds".into()));
+                }
+                return Ok(bf.data[start..end].to_vec());
+            }
+            read_blockfile_prefix(cache_dir, loc, max_bytes)
+        }
+        BlockfileDataLocation::SeparateFile { .. } => read_blockfile_prefix(cache_dir, loc, max_bytes),
+    }
+}
+
 fn read_blockfile_prefix(
     cache_dir: &Path,
     loc: &BlockfileDataLocation,
     max_bytes: usize,
 ) -> Result<Vec<u8>, ChromeError> {
+    use std::io::Seek;
     match loc {
         BlockfileDataLocation::SeparateFile { path, byte_len } => {
-            if !path.is_file() {
-                return Err(ChromeError::NotFound(path.display().to_string()));
-            }
             let take = (*byte_len).min(max_bytes);
+            let meta = std::fs::symlink_metadata(path).map_err(|e| ChromeError::Io {
+                path: path.display().to_string(),
+                source: e,
+            })?;
+            if crate::is_symlink_or_reparse(&meta) || !meta.file_type().is_file() {
+                return Err(ChromeError::InvalidFormat(format!(
+                    "Refusing symlink or non-regular blockfile separate file: {}",
+                    path.display()
+                )));
+            }
+            let canon_root = std::fs::canonicalize(cache_dir).map_err(|e| ChromeError::Io {
+                path: cache_dir.display().to_string(),
+                source: e,
+            })?;
+            let canon_path = std::fs::canonicalize(path).map_err(|e| ChromeError::Io {
+                path: path.display().to_string(),
+                source: e,
+            })?;
+            if !canon_path.starts_with(&canon_root) {
+                return Err(ChromeError::InvalidFormat(format!(
+                    "Blockfile separate file {} escapes cache root {}",
+                    path.display(),
+                    cache_dir.display()
+                )));
+            }
             let mut f = std::fs::File::open(path).map_err(|e| ChromeError::Io {
                 path: path.display().to_string(),
                 source: e,
@@ -432,24 +493,69 @@ fn read_blockfile_prefix(
             buf.truncate(n);
             Ok(buf)
         }
-        BlockfileDataLocation::Block { byte_len, .. } => {
-            let mut full = read_blockfile_data(cache_dir, loc)?;
-            full.truncate((*byte_len).min(max_bytes));
-            Ok(full)
+        BlockfileDataLocation::Block {
+            file_number,
+            start_block,
+            block_size,
+            byte_len,
+        } => {
+            let file_path = cache_dir.join(format!("data_{file_number}"));
+            let meta = std::fs::symlink_metadata(&file_path).map_err(|e| ChromeError::Io {
+                path: file_path.display().to_string(),
+                source: e,
+            })?;
+            if crate::is_symlink_or_reparse(&meta) || !meta.file_type().is_file() {
+                return Err(ChromeError::InvalidFormat(format!(
+                    "Refusing symlink or non-regular blockfile: {}",
+                    file_path.display()
+                )));
+            }
+            let block_offset = (*start_block as usize)
+                .checked_mul(*block_size)
+                .ok_or_else(|| ChromeError::InvalidFormat("Blockfile offset overflow".into()))?;
+            let start = BLOCK_HEADER_SIZE
+                .checked_add(block_offset)
+                .ok_or_else(|| ChromeError::InvalidFormat("Blockfile start overflow".into()))?;
+            let take = (*byte_len).min(max_bytes);
+            let end = start
+                .checked_add(take)
+                .ok_or_else(|| ChromeError::InvalidFormat("Blockfile end overflow".into()))?;
+            if (end as u64) > meta.len() {
+                return Err(ChromeError::InvalidFormat(format!(
+                    "Blockfile slice {start}..{end} exceeds {} ({} bytes)",
+                    file_path.display(),
+                    meta.len()
+                )));
+            }
+            let mut f = std::fs::File::open(&file_path).map_err(|e| ChromeError::Io {
+                path: file_path.display().to_string(),
+                source: e,
+            })?;
+            f.seek(std::io::SeekFrom::Start(start as u64))
+                .map_err(|e| ChromeError::Io {
+                    path: file_path.display().to_string(),
+                    source: e,
+                })?;
+            let mut buf = vec![0u8; take];
+            let n = f.read(&mut buf).map_err(|e| ChromeError::Io {
+                path: file_path.display().to_string(),
+                source: e,
+            })?;
+            buf.truncate(n);
+            Ok(buf)
         }
     }
 }
 
 pub fn read_blockfile_data(cache_dir: &Path, loc: &BlockfileDataLocation) -> Result<Vec<u8>, ChromeError> {
+    use std::io::Seek;
     match loc {
         BlockfileDataLocation::SeparateFile { path, byte_len } => {
-            if !path.is_file() {
-                return Err(ChromeError::NotFound(path.display().to_string()));
-            }
-            let mut bytes = std::fs::read(path).map_err(|e| ChromeError::Io {
-                path: path.display().to_string(),
-                source: e,
-            })?;
+            let mut bytes = crate::read_regular_file_capped_in_root(
+                Some(cache_dir),
+                path,
+                (*byte_len as u64).min(crate::MAX_CACHE_FILE_READ_BYTES),
+            )?;
             if bytes.len() > *byte_len {
                 bytes.truncate(*byte_len);
             }
@@ -462,10 +568,16 @@ pub fn read_blockfile_data(cache_dir: &Path, loc: &BlockfileDataLocation) -> Res
             byte_len,
         } => {
             let file_path = cache_dir.join(format!("data_{file_number}"));
-            let bytes = std::fs::read(&file_path).map_err(|e| ChromeError::Io {
+            let meta = std::fs::symlink_metadata(&file_path).map_err(|e| ChromeError::Io {
                 path: file_path.display().to_string(),
                 source: e,
             })?;
+            if crate::is_symlink_or_reparse(&meta) || !meta.file_type().is_file() {
+                return Err(ChromeError::InvalidFormat(format!(
+                    "Refusing symlink or non-regular blockfile: {}",
+                    file_path.display()
+                )));
+            }
             let block_offset = (*start_block as usize)
                 .checked_mul(*block_size)
                 .ok_or_else(|| ChromeError::InvalidFormat("Blockfile offset overflow".into()))?;
@@ -475,14 +587,28 @@ pub fn read_blockfile_data(cache_dir: &Path, loc: &BlockfileDataLocation) -> Res
             let end = start
                 .checked_add(*byte_len)
                 .ok_or_else(|| ChromeError::InvalidFormat("Blockfile end overflow".into()))?;
-            if end > bytes.len() {
+            if (*byte_len as u64) > crate::MAX_CACHE_FILE_READ_BYTES || (end as u64) > meta.len() {
                 return Err(ChromeError::InvalidFormat(format!(
-                    "Blockfile slice {start}..{end} exceeds {} ({} bytes)",
+                    "Blockfile slice {start}..{end} invalid or exceeds {} ({} bytes)",
                     file_path.display(),
-                    bytes.len()
+                    meta.len()
                 )));
             }
-            Ok(bytes[start..end].to_vec())
+            let mut f = std::fs::File::open(&file_path).map_err(|e| ChromeError::Io {
+                path: file_path.display().to_string(),
+                source: e,
+            })?;
+            f.seek(std::io::SeekFrom::Start(start as u64))
+                .map_err(|e| ChromeError::Io {
+                    path: file_path.display().to_string(),
+                    source: e,
+                })?;
+            let mut buf = vec![0u8; *byte_len];
+            f.read_exact(&mut buf).map_err(|e| ChromeError::Io {
+                path: file_path.display().to_string(),
+                source: e,
+            })?;
+            Ok(buf)
         }
     }
 }

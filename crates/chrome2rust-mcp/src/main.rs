@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use chrome2rust_mcp::{
-    PolicyMode, SERVER_NAME, SERVER_VERSION, get_tools_manifest, run_stdio_server_with_policy_and_rollback_dir,
+    PolicyMode, SERVER_NAME, SERVER_VERSION, get_tools_manifest, run_stdio_server_with_policy_and_options,
 };
 use clap::Parser;
 use std::path::PathBuf;
@@ -31,6 +31,10 @@ struct Args {
     #[arg(long, value_name = "PATH")]
     rollback_dir: Option<PathBuf>,
 
+    /// Forbid writes inside this directory (repeatable)
+    #[arg(long = "protected-root", value_name = "PATH")]
+    protected_roots: Vec<PathBuf>,
+
     /// Log level filter (sent to stderr)
     #[arg(long, default_value = "warn")]
     log_level: String,
@@ -52,7 +56,9 @@ fn main() {
         .init();
 
     let policy = PolicyMode::from_flags(args.allow_mutating, args.dry_run_only);
-    if let Err(e) = run_stdio_server_with_policy_and_rollback_dir(policy, args.rollback_dir.as_deref()) {
+    if let Err(e) =
+        run_stdio_server_with_policy_and_options(policy, args.rollback_dir.as_deref(), &args.protected_roots)
+    {
         eprintln!("[chrome2rust-mcp error] Server exited: {e}");
         process::exit(1);
     }

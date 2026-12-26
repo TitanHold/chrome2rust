@@ -111,7 +111,7 @@ fn solve_firefox_payload_len(meta_offset: usize) -> Option<usize> {
 
 /// Parses a single Firefox `cache2/entries/<40-hex>` entry file.
 pub fn parse_firefox_cache2_entry(path: &Path, compute_hashes: bool) -> Option<FirefoxCacheEntry> {
-    let bytes = std::fs::read(path).ok()?;
+    let bytes = crate::read_regular_file_capped_in_root(path.parent(), path, crate::MAX_CACHE_FILE_READ_BYTES).ok()?;
     if bytes.len() < 32 {
         return None;
     }
@@ -323,7 +323,7 @@ pub fn scan_firefox_cache(
         };
         for item in rd.flatten() {
             let fp = item.path();
-            if !fp.is_file() {
+            if !item.file_type().is_ok_and(|ft| ft.is_file()) {
                 continue;
             }
             let fname = item.file_name().to_string_lossy().to_string();

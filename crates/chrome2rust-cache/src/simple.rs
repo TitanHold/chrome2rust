@@ -85,7 +85,7 @@ pub fn scan_simple_cache(dir: &Path, opts: &CacheScanOptions) -> (Vec<CacheEntry
 
     for item in rd.flatten() {
         let path = item.path();
-        if !path.is_file() {
+        if !item.file_type().is_ok_and(|ft| ft.is_file()) {
             continue;
         }
         let fname = item.file_name().to_string_lossy().to_string();
@@ -107,11 +107,8 @@ pub fn parse_simple_entry_file(
     cache_dir: &Path,
     opts: &CacheScanOptions,
 ) -> Result<Option<CacheEntry>, ChromeError> {
-    let bytes = std::fs::read(path).map_err(|e| ChromeError::Io {
-        path: path.display().to_string(),
-        source: e,
-    })?;
-    let md = std::fs::metadata(path).ok();
+    let bytes = crate::read_regular_file_capped_in_root(Some(cache_dir), path, crate::MAX_CACHE_FILE_READ_BYTES)?;
+    let md = std::fs::symlink_metadata(path).ok();
     let fs_created = md.as_ref().and_then(|m| m.created().ok()).and_then(system_time_to_utc);
     let fs_modified = md.as_ref().and_then(|m| m.modified().ok()).and_then(system_time_to_utc);
 
@@ -303,7 +300,10 @@ fn find_alt_stream_file(primary_0: &Path) -> Option<PathBuf> {
     let s = primary_0.display().to_string();
     if let Some(stem) = s.strip_suffix("_0") {
         let p1 = PathBuf::from(format!("{stem}_1"));
-        if p1.is_file() {
+        if let Ok(meta) = std::fs::symlink_metadata(&p1)
+            && !crate::is_symlink_or_reparse(&meta)
+            && meta.file_type().is_file()
+        {
             return Some(p1);
         }
     }
@@ -313,10 +313,7 @@ fn find_alt_stream_file(primary_0: &Path) -> Option<PathBuf> {
 /// Reads a standalone Simple Cache stream file (`*_1` or `*_2`):
 /// Layout: SimpleFileHeader + key + data + SimpleFileEOF
 pub fn read_simple_stream_file_payload(path: &Path) -> Result<Vec<u8>, ChromeError> {
-    let bytes = std::fs::read(path).map_err(|e| ChromeError::Io {
-        path: path.display().to_string(),
-        source: e,
-    })?;
+    let bytes = crate::read_regular_file_capped_in_root(path.parent(), path, crate::MAX_CACHE_FILE_READ_BYTES)?;
     if bytes.len() < HEADER_SIZE + EOF_SIZE {
         return Ok(Vec::new());
     }

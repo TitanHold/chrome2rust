@@ -45,8 +45,73 @@ fn classify_artifact(rel: &str) -> String {
     }
 }
 
+#[cfg(all(
+    any(target_os = "linux", target_os = "android"),
+    any(target_arch = "aarch64", target_arch = "arm")
+))]
+const UNIX_O_NOFOLLOW: i32 = 0x8000;
+#[cfg(all(
+    any(target_os = "linux", target_os = "android"),
+    not(any(target_arch = "aarch64", target_arch = "arm"))
+))]
+const UNIX_O_NOFOLLOW: i32 = 0x20000;
+#[cfg(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
+const UNIX_O_NOFOLLOW: i32 = 0x0100;
+#[cfg(all(
+    unix,
+    not(any(
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly"
+    ))
+))]
+const UNIX_O_NOFOLLOW: i32 = 0;
+
+fn is_symlink_or_reparse(meta: &std::fs::Metadata) -> bool {
+    if meta.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return true;
+        }
+    }
+    false
+}
+
 fn sha256_file(path: &Path) -> Result<(String, u64), std::io::Error> {
-    let mut f = std::fs::File::open(path)?;
+    let meta = std::fs::symlink_metadata(path)?;
+    if is_symlink_or_reparse(&meta) || !meta.file_type().is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("refusing to hash symlink or non-regular file '{}'", path.display()),
+        ));
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        if UNIX_O_NOFOLLOW != 0 {
+            opts.custom_flags(UNIX_O_NOFOLLOW);
+        }
+    }
+    let mut f = opts.open(path)?;
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 64 * 1024];
     let mut total = 0u64;
@@ -70,43 +135,54 @@ fn hex_lower(bytes: &[u8]) -> String {
     out
 }
 
-/// Computes a balanced binary SHA-256 Merkle root over ordered artifact leaf hashes (RFC 6234).
+/// Computes a domain-separated SHA-256 Merkle root (RFC 6962 style):
+/// - Leaves are hashed as `SHA-256(0x00 || leaf_bytes)`.
+/// - Internal nodes are hashed as `SHA-256(0x01 || left || right)`.
+/// - Unpaired trailing odd nodes are promoted unchanged (never duplicated) to prevent CVE-2012-2459 collisions.
 pub fn compute_merkle_root(hex_hashes: &[String]) -> String {
     if hex_hashes.is_empty() {
-        return hex_lower(&Sha256::digest(b""));
+        return hex_lower(&Sha256::digest([0x00u8]));
     }
     let mut layer: Vec<Vec<u8>> = hex_hashes
         .iter()
-        .map(|h| Sha256::digest(h.as_bytes()).to_vec())
+        .map(|h| {
+            let mut hasher = Sha256::new();
+            hasher.update([0x00u8]);
+            hasher.update(h.as_bytes());
+            hasher.finalize().to_vec()
+        })
         .collect();
     while layer.len() > 1 {
         let mut next = Vec::with_capacity(layer.len().div_ceil(2));
         for pair in layer.chunks(2) {
-            let mut h = Sha256::new();
-            h.update(&pair[0]);
             if pair.len() == 2 {
-                h.update(&pair[1]);
-            } else {
+                let mut h = Sha256::new();
+                h.update([0x01u8]);
                 h.update(&pair[0]);
+                h.update(&pair[1]);
+                next.push(h.finalize().to_vec());
+            } else {
+                next.push(pair[0].clone());
             }
-            next.push(h.finalize().to_vec());
         }
         layer = next;
     }
-    let mut out = String::with_capacity(64);
-    for b in &layer[0] {
-        use std::fmt::Write;
-        let _ = write!(out, "{b:02x}");
-    }
-    out
+    hex_lower(&layer[0])
 }
 
 /// Generates a deterministic read-only SHA-256 chain-of-custody manifest over files in `target_dir`.
 pub fn generate_custody_manifest(target: &Path) -> std::io::Result<CustodyManifest> {
+    let target_meta = std::fs::symlink_metadata(target)?;
+    if is_symlink_or_reparse(&target_meta) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("refusing to follow symlink target '{}'", target.display()),
+        ));
+    }
     let mut files = Vec::new();
-    if target.is_file() {
+    if target_meta.file_type().is_file() {
         files.push(target.to_path_buf());
-    } else if target.is_dir() {
+    } else if target_meta.file_type().is_dir() {
         for entry in WalkDir::new(target).follow_links(false).into_iter().flatten() {
             if entry.file_type().is_file() {
                 files.push(entry.into_path());
@@ -120,7 +196,7 @@ pub fn generate_custody_manifest(target: &Path) -> std::io::Result<CustodyManife
     let mut hashes = Vec::new();
 
     for f in files {
-        let rel = if target.is_dir() {
+        let rel = if target_meta.file_type().is_dir() {
             f.strip_prefix(target)
                 .map(|p| p.to_string_lossy().replace('\\', "/"))
                 .unwrap_or_else(|_| f.display().to_string())
@@ -130,8 +206,8 @@ pub fn generate_custody_manifest(target: &Path) -> std::io::Result<CustodyManife
                 .unwrap_or_else(|| f.display().to_string())
         };
         if let Ok((sha, sz)) = sha256_file(&f) {
-            total_bytes += sz;
-            hashes.push(format!("{rel}:{sha}"));
+            total_bytes = total_bytes.saturating_add(sz);
+            hashes.push(format!("{}:{rel}:{}:{sha}", rel.len(), sha.len()));
             artifacts.push(ArtifactDigestRecord {
                 category: classify_artifact(&rel),
                 relative_path: rel,
@@ -167,6 +243,63 @@ fn neutralize_csv_formula(cell: &str) -> String {
     }
 }
 
+fn write_bytes_atomic_no_symlink(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Ok(meta) = std::fs::symlink_metadata(dest)
+        && (is_symlink_or_reparse(&meta) || !meta.file_type().is_file())
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("refusing to overwrite symlink or non-regular file '{}'", dest.display()),
+        ));
+    }
+    let parent = dest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    std::fs::create_dir_all(parent)?;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let fname = dest.file_name().and_then(|s| s.to_str()).unwrap_or("custody");
+    let tmp_path = parent.join(format!(".{fname}.{}.{nanos}.tmp", std::process::id()));
+    let write_res = (|| -> std::io::Result<()> {
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+            if UNIX_O_NOFOLLOW != 0 {
+                opts.custom_flags(UNIX_O_NOFOLLOW);
+            }
+        }
+        let mut f = opts.open(&tmp_path)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        Ok(())
+    })();
+    if let Err(e) = write_res {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(e);
+    }
+    if let Ok(meta) = std::fs::symlink_metadata(dest)
+        && (is_symlink_or_reparse(&meta) || !meta.file_type().is_file())
+    {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("refusing to overwrite symlink or non-regular file '{}'", dest.display()),
+        ));
+    }
+    if let Err(e) = std::fs::rename(&tmp_path, dest) {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(e);
+    }
+    Ok(())
+}
+
 pub fn write_custody_manifest(manifest: &CustodyManifest, dest: &Path) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)?;
@@ -176,7 +309,7 @@ pub fn write_custody_manifest(manifest: &CustodyManifest, dest: &Path) -> Result
         .map(|s| s.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
     if ext == "csv" {
-        let mut wtr = csv::Writer::from_path(dest)?;
+        let mut wtr = csv::Writer::from_writer(Vec::new());
         wtr.write_record(["Category", "Relative_Path", "Size_Bytes", "SHA256", "Merkle_Root"])?;
         for a in &manifest.artifacts {
             wtr.write_record([
@@ -187,9 +320,11 @@ pub fn write_custody_manifest(manifest: &CustodyManifest, dest: &Path) -> Result
                 neutralize_csv_formula(&manifest.merkle_root_sha256),
             ])?;
         }
-        wtr.flush()?;
+        let buf = wtr.into_inner()?;
+        write_bytes_atomic_no_symlink(dest, &buf)?;
     } else {
-        std::fs::write(dest, serde_json::to_string_pretty(manifest)?)?;
+        let json = serde_json::to_vec_pretty(manifest)?;
+        write_bytes_atomic_no_symlink(dest, &json)?;
     }
     Ok(())
 }
@@ -239,6 +374,19 @@ mod tests {
         assert!(
             body.contains("' =cmd|' /C calc'!A0"),
             "CSV missing neutralized cell: {body}"
+        );
+    }
+
+    #[test]
+    fn merkle_root_prevents_odd_leaf_duplication_and_separates_domains() {
+        let a = "a".repeat(64);
+        let b = "b".repeat(64);
+        let c = "c".repeat(64);
+        let root_odd = compute_merkle_root(&[a.clone(), b.clone(), c.clone()]);
+        let root_dup = compute_merkle_root(&[a, b, c.clone(), c]);
+        assert_ne!(
+            root_odd, root_dup,
+            "CVE-2012-2459 odd-leaf duplication collision detected"
         );
     }
 }

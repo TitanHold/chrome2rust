@@ -449,18 +449,47 @@ pub fn extract_cache_entries_tracked(
         };
 
         let mut dest_path = build_extract_path(entry, &bytes, opts);
-        if let Some(parent) = dest_path.parent()
-            && let Err(e) = std::fs::create_dir_all(parent)
-        {
+        if let Err(e) = crate::ensure_no_symlink_under_root(&opts.output_dir, &dest_path) {
             summary.failed_count += 1;
             summary.errors.push(format!("{}: {e}", dest_path.display()));
             continue;
         }
-        if opts.new_name_if_exist && dest_path.exists() {
-            dest_path = next_available_filename(&dest_path);
-        }
+        let open_res = if opts.new_name_if_exist {
+            let mut attempt = 0usize;
+            loop {
+                match crate::open_new_file_no_symlink(&dest_path) {
+                    Ok(f) => break Ok(f),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && attempt < 10_000 => {
+                        attempt += 1;
+                        dest_path = next_available_filename(&dest_path);
+                    }
+                    Err(e) => break Err(e),
+                }
+            }
+        } else {
+            if let Ok(meta) = std::fs::symlink_metadata(&dest_path)
+                && (crate::is_symlink_or_reparse(&meta) || !meta.file_type().is_file())
+            {
+                summary.failed_count += 1;
+                summary.errors.push(format!(
+                    "{}: refusing to overwrite symlink or non-regular file",
+                    dest_path.display()
+                ));
+                continue;
+            }
+            let mut oo = std::fs::OpenOptions::new();
+            oo.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                if crate::UNIX_O_NOFOLLOW != 0 {
+                    oo.custom_flags(crate::UNIX_O_NOFOLLOW);
+                }
+            }
+            oo.open(&dest_path)
+        };
 
-        match std::fs::File::create(&dest_path).and_then(|mut f| {
+        match open_res.and_then(|mut f| {
             f.write_all(&bytes)?;
             if opts.update_modified_time
                 && let Some(mtime) = entry.last_accessed.or(entry.server_time)

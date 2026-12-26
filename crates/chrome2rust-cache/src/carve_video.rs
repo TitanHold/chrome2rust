@@ -332,7 +332,10 @@ fn parse_webm_info(bytes: &[u8]) -> (bool, Option<f64>, String) {
         let Some((size_opt, p2)) = read_ebml_vint_size(bytes, p1) else {
             break;
         };
-        let data_len = size_opt.map(|s| s as usize).unwrap_or(bytes.len() - p2);
+        let data_len = match size_opt {
+            Some(s) => usize::try_from(s).unwrap_or(bytes.len() - p2),
+            None => bytes.len() - p2,
+        };
         let data_end = p2.saturating_add(data_len).min(bytes.len());
 
         match id {
@@ -615,7 +618,21 @@ fn maybe_extract_video(
         format!("{safe_base}_{:04}.{ext}", *seq)
     };
     let dest = dir.join(fname);
-    match std::fs::write(&dest, bytes) {
+    if let Err(e) = crate::ensure_no_symlink_under_root(dir, &dest) {
+        warnings.push(DiagnosticWarning::warn(
+            "carve_video",
+            &dest,
+            format!("Refusing unsafe video output path: {e}"),
+        ));
+        return None;
+    }
+    let write_res = crate::open_new_file_no_symlink(&dest).and_then(|mut f| {
+        use std::io::Write;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        Ok(())
+    });
+    match write_res {
         Ok(()) => Some(dest.display().to_string()),
         Err(e) => {
             warnings.push(DiagnosticWarning::warn(
