@@ -714,9 +714,14 @@ pub fn escape_html(s: &str) -> String {
 }
 
 fn neutralize_spreadsheet_cell(raw: &str) -> String {
-    if raw.starts_with(['=', '+', '-', '@', '\t', '\r'])
-        || raw.trim_start_matches(' ').starts_with(['=', '+', '-', '@'])
-    {
+    let first = raw.as_bytes().first().copied();
+    let trimmed_first = raw
+        .trim_start_matches([' ', '\t', '\r', '\n'])
+        .as_bytes()
+        .first()
+        .copied();
+    let is_formula_start = |b: Option<u8>| matches!(b, Some(b'=' | b'+' | b'-' | b'@' | b'\t' | b'\r'));
+    if is_formula_start(first) || is_formula_start(trimmed_first) {
         format!("'{raw}")
     } else {
         raw.to_string()
@@ -867,5 +872,13 @@ mod tests {
         assert!(tab_out.contains("'  =HYPERLINK("));
         assert!(tab_out.contains("'-1+1"));
         assert!(tab_out.contains("'@ext"));
+
+        assert_eq!(neutralize_spreadsheet_cell("\n=1+1"), "'\n=1+1");
+        assert_eq!(neutralize_spreadsheet_cell("\t =1+1"), "'\t =1+1");
+        assert_eq!(neutralize_spreadsheet_cell("\r=cmd()"), "'\r=cmd()");
+        assert_eq!(
+            neutralize_spreadsheet_cell("https://example.com"),
+            "https://example.com"
+        );
     }
 }

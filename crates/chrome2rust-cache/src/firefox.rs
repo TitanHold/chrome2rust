@@ -51,7 +51,11 @@ impl FirefoxCacheEntry {
         if self.payload_len == 0 {
             return Vec::new();
         }
-        let Ok(bytes) = std::fs::read(&self.file_path) else {
+        let Ok(bytes) = crate::read_regular_file_capped_in_root(
+            self.file_path.parent(),
+            &self.file_path,
+            crate::MAX_CACHE_FILE_READ_BYTES,
+        ) else {
             return Vec::new();
         };
         let end = self.payload_len.min(bytes.len());

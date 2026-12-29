@@ -7,7 +7,7 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Cross-platform pure-Rust Iced 0.14 desktop forensic console for Google Chrome (Linux, macOS, and Windows)"
+description = "Cross-platform pure-Rust Iced 0.14 desktop forensic console for Google Chrome (Linux and Windows)"
 
 [lints]
 workspace = true

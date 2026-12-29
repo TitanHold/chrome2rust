@@ -1162,7 +1162,7 @@ impl App {
             text(cache_seg).size(12),
             vsep(),
             text(format!(
-                "Iced 0.14 (wgpu + tiny-skia fallback) | {}",
+                "Iced 0.14 (tiny-skia) | {}",
                 self.operating_mode.status_label()
             ))
             .size(12),
