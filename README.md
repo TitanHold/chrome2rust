@@ -29,7 +29,7 @@ Ready-to-submit **WinGet** & **Linux Homebrew** manifests live in [`packaging/`]
 
 **`chrome2rust`** is a memory-safe, cross-platform Chromium-family cache inspection and `User Data` forensic workstation written in **100% pure Rust**. It runs in **strictly read-only Forensics mode by default** and requires an explicit opt-in **Admin/Maintenance mode** (`--mode admin` or `--maintenance`) before deleting standalone cache files. Developed by **Andrew Paolucci**, it provides **two specialized pure-Rust desktop GUIs** alongside the CLI and MCP server:
 1. **`chrome2rust-win32`** (**WinSafe `0.0.29`**) — Zero-GPU authentic native Win32 Common Controls GUI (ComCtl v6, Per-Monitor DPI v2, Vista+ COM dialogs), built for Windows Desktops, forensic triage over **Windows Server RDP**, and Hyper-V/VMware VMs.
-2. **`chrome2rust-iced`** (**Iced `0.14`**) — Consistent cross-platform retained-mode GUI (`wgpu` + `tiny-skia` CPU fallback) targeting **Windows** (`x86_64`) and **Linux** (`x86_64`) (`chrome2rust gui --iced`).
+2. **`chrome2rust-iced`** (**Iced `0.14`**) — Consistent cross-platform retained-mode GUI (pure-Rust `tiny-skia` software renderer) targeting **Windows** (`x86_64`) and **Linux** (`x86_64`) (`chrome2rust gui --iced`).
 
 ---
 
@@ -43,7 +43,7 @@ Ready-to-submit **WinGet** & **Linux Homebrew** manifests live in [`packaging/`]
 | **Payload Magic Carving** | **60+ binary signatures with `Content-Type` mismatch detection** | Extension guessing from URL query | Basic MIME classification |
 | **Locked Profile Snapshots** | **Non-destructive atomic WAL/SHM copying (zero mutation)** | Fails on locked files or locks DB | Copy without active WAL merge |
 | **AI Agent Integration** | **Native `stdio` Model Context Protocol (MCP) server (29 tools)** | None | None |
-| **Desktop GUI Console** | **Dual Pure-Rust GUIs: Native Win32 (`winsafe`) + Cross-Platform Iced `0.14` (`tiny-skia` fallback)** | Classic Win32 MFC (Windows-only) | Local web server in default browser |
+| **Desktop GUI Console** | **Dual Pure-Rust GUIs: Native Win32 (`winsafe`) + Cross-Platform Iced `0.14` (`tiny-skia`)** | Classic Win32 MFC (Windows-only) | Local web server in default browser |
 | **Throughput & Footprint** | **Pure-Rust streaming parser** *(not benchmarked yet)* | Fast, but Windows-only | Python runtime GC overhead |
 | **Chain of Custody** | **RFC 6234 Balanced Binary Merkle Tree Root Hash** | Basic file hash list | Custom SQLite export log |
 

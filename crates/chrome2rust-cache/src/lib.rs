@@ -380,10 +380,11 @@ impl CacheEntry {
         match loc.backend {
             CacheBackendKind::SimpleCache => {
                 if let Some((start, end)) = loc.simple_stream1_range {
-                    let bytes = std::fs::read(&loc.primary_file).map_err(|e| ChromeError::Io {
-                        path: loc.primary_file.display().to_string(),
-                        source: e,
-                    })?;
+                    let bytes = read_regular_file_capped_in_root(
+                        Some(&loc.cache_dir),
+                        &loc.primary_file,
+                        MAX_CACHE_FILE_READ_BYTES,
+                    )?;
                     if end <= bytes.len() && start < end {
                         return Ok(bytes[start..end].to_vec());
                     }

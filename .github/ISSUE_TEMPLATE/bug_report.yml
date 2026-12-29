@@ -27,7 +27,6 @@ body:
         - Windows Server (Local / Console)
         - Windows Server / Hyper-V / VM over RDP
         - Linux (X11 / Wayland)
-        - macOS (Apple Silicon / Intel)
     validations:
       required: true
 

@@ -1505,49 +1505,73 @@ fn decode_hex(hex: &str) -> Result<Vec<u8>, String> {
 }
 
 fn read_prior_bytes_hex(path: &Path) -> (Option<String>, bool) {
-    match std::fs::metadata(path) {
-        Ok(meta) if meta.len() > MAX_ROLLBACK_FILE_BYTES as u64 => (None, true),
-        Ok(_) => match std::fs::read(path) {
-            Ok(bytes) => (Some(encode_hex_lower(&bytes)), false),
-            Err(_) => (None, true),
-        },
-        Err(_) => (None, true),
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return (None, true);
+    };
+    if is_symlink_or_reparse(&meta) || !meta.file_type().is_file() || meta.len() > MAX_ROLLBACK_FILE_BYTES as u64 {
+        return (None, true);
     }
+    let mut open_opts = OpenOptions::new();
+    open_opts.read(true);
+    apply_open_no_symlink(&mut open_opts);
+    let Ok(file) = open_opts.open(path) else {
+        return (None, true);
+    };
+    let Ok(open_meta) = file.metadata() else {
+        return (None, true);
+    };
+    if is_symlink_or_reparse(&open_meta)
+        || !open_meta.file_type().is_file()
+        || !same_file_identity(&meta, &open_meta)
+        || open_meta.len() > MAX_ROLLBACK_FILE_BYTES as u64
+    {
+        return (None, true);
+    }
+    let mut bytes = Vec::new();
+    if file
+        .take((MAX_ROLLBACK_FILE_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .is_err()
+        || bytes.len() > MAX_ROLLBACK_FILE_BYTES
+    {
+        return (None, true);
+    }
+    (Some(encode_hex_lower(&bytes)), false)
 }
 
 fn capture_path_state(path: &Path, include_bytes: bool) -> (Value, bool) {
-    if path.is_file() {
-        let (hex, non_restorable) = if include_bytes {
-            read_prior_bytes_hex(path)
-        } else {
-            (None, true)
-        };
-        (
-            json!({
-                "path": path.display().to_string(),
-                "existed_before": true,
-                "prior_bytes_hex": hex,
-            }),
-            non_restorable,
-        )
-    } else if path.exists() {
-        (
+    match fs::symlink_metadata(path) {
+        Ok(meta) if !is_symlink_or_reparse(&meta) && meta.file_type().is_file() => {
+            let (hex, non_restorable) = if include_bytes {
+                read_prior_bytes_hex(path)
+            } else {
+                (None, true)
+            };
+            (
+                json!({
+                    "path": path.display().to_string(),
+                    "existed_before": true,
+                    "prior_bytes_hex": hex,
+                }),
+                non_restorable,
+            )
+        }
+        Ok(_) => (
             json!({
                 "path": path.display().to_string(),
                 "existed_before": true,
                 "prior_bytes_hex": Value::Null,
             }),
             true,
-        )
-    } else {
-        (
+        ),
+        Err(_) => (
             json!({
                 "path": path.display().to_string(),
                 "existed_before": false,
                 "prior_bytes_hex": Value::Null,
             }),
             false,
-        )
+        ),
     }
 }
 
@@ -1838,10 +1862,16 @@ fn rollback_legacy_tool(snapshot: &RollbackSnapshot, dry_run: bool) -> Result<Va
             let mut deleted = Vec::new();
             for p_str in &file_paths {
                 let p = Path::new(p_str);
-                if p.exists() {
-                    std::fs::remove_file(p)
-                        .map_err(|e| JsonRpcError::internal_error(format!("failed removing '{p_str}': {e}")))?;
-                    deleted.push(p_str.clone());
+                if let Ok(meta) = fs::symlink_metadata(p) {
+                    if is_symlink_or_reparse(&meta) || meta.file_type().is_file() {
+                        fs::remove_file(p)
+                            .map_err(|e| JsonRpcError::internal_error(format!("failed removing '{p_str}': {e}")))?;
+                        deleted.push(p_str.clone());
+                    } else {
+                        return Err(JsonRpcError::internal_error(format!(
+                            "refusing to remove non-regular path '{p_str}' during rollback"
+                        )));
+                    }
                 }
             }
             prune_empty_dirs_under(Path::new(out_dir), !out_dir_existed);

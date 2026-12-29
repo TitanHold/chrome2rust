@@ -88,7 +88,7 @@ fn main() {
     #[cfg(not(windows))]
     {
         let _ = launch_args;
-        eprintln!("chrome2rust-win32 is a Windows-native Win32 binary. Run `chrome2rust-iced` on Linux/macOS.");
+        eprintln!("chrome2rust-win32 is a Windows-native Win32 binary. Run `chrome2rust-iced` on Linux.");
         std::process::exit(1);
     }
 }

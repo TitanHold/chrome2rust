@@ -373,7 +373,7 @@ fn view_about_modal(app: &App) -> Element<'_, Message> {
     column![
         text(concat!("Chrome2Rust Forensic Workstation v", env!("CARGO_PKG_VERSION"))).size(17),
         rule::horizontal(1),
-        text("Cross-Platform Iced 0.14 Edition (wgpu + tiny-skia CPU fallback)").size(13),
+        text("Cross-Platform Iced 0.14 Edition (pure-Rust tiny-skia renderer)").size(13),
         text("Part of the GUAP Ecosystem (guap.ca) • Licensed under Apache-2.0").size(12),
         text(format!("Discovered local browsers: {}", app.discovered_browsers.len())).size(12),
         button(text("Close").size(13))

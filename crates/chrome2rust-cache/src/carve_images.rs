@@ -119,15 +119,30 @@ pub fn carve_images(
                 format!("{safe_base}_{seq:04}.{ext}")
             };
             let dest = dir.join(fname);
-            match std::fs::write(&dest, &bytes) {
-                Ok(()) => Some(dest.display().to_string()),
-                Err(e) => {
-                    warnings.push(DiagnosticWarning::warn(
-                        "carve_images",
-                        &dest,
-                        format!("Failed writing carved image: {e}"),
-                    ));
-                    None
+            if let Err(e) = crate::ensure_no_symlink_under_root(dir, &dest) {
+                warnings.push(DiagnosticWarning::warn(
+                    "carve_images",
+                    &dest,
+                    format!("Refusing unsafe image output path: {e}"),
+                ));
+                None
+            } else {
+                let write_res = crate::open_new_file_no_symlink(&dest).and_then(|mut f| {
+                    use std::io::Write;
+                    f.write_all(&bytes)?;
+                    f.sync_all()?;
+                    Ok(())
+                });
+                match write_res {
+                    Ok(()) => Some(dest.display().to_string()),
+                    Err(e) => {
+                        warnings.push(DiagnosticWarning::warn(
+                            "carve_images",
+                            &dest,
+                            format!("Failed writing carved image: {e}"),
+                        ));
+                        None
+                    }
                 }
             }
         } else {
