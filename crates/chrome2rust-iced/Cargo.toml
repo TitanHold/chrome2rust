@@ -24,7 +24,6 @@ chrome2rust-report.workspace = true
 guap-table.workspace = true
 guap-export.workspace = true
 guap-gui-iced.workspace = true
-anyhow.workspace = true
 chrono.workspace = true
 image.workspace = true
 tracing.workspace = true

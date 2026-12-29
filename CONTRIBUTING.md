@@ -10,7 +10,7 @@ The workspace is organized into 8 modular crates:
 - `crates/chrome2rust-forensics`: Read-only Chrome `User Data` artifact analyzers (`History`, `Cookies`, `Login Data`, `Web Data`, `Bookmarks`, `Preferences`, `Extensions`, `Sessions` SNSS, `LevelDB` storage), cross-artifact findings, timeline, and SHA-256 chain-of-custody manifests.
 - `crates/chrome2rust-report`: Air-gapped interactive HTML, JSON, and Markdown forensic report generators.
 - `crates/chrome2rust-mcp`: Model Context Protocol (MCP) stdio server for AI agents and forensic workflows (`chrome2rust-mcp`).
-- `crates/chrome2rust-cli`: Unified command-line interface binary (`chrome2rust`) that launches `chrome2rust-win32` (Windows default) or `chrome2rust-iced` (Linux/macOS or `--iced`) when invoked with no arguments.
+- `crates/chrome2rust-cli`: Unified command-line interface binary (`chrome2rust`) that launches `chrome2rust-win32` (Windows default) or `chrome2rust-iced` (Linux or `--iced`) when invoked with no arguments.
 - `crates/chrome2rust-win32`: Native zero-GPU Win32 desktop forensic console built on `winsafe` (`chrome2rust-win32`).
 - `crates/chrome2rust-iced`: Cross-platform retained-mode desktop forensic console built on `iced` (`chrome2rust-iced`).
 
@@ -22,9 +22,10 @@ The workspace is organized into 8 modular crates:
 4. Run checks, linter, and tests:
    ```bash
    cargo check --workspace --all-targets
-   cargo fmt --all -- --check
+   cargo fmt --check
    cargo clippy --workspace --all-targets -- -D warnings
    cargo test --workspace
+   cargo deny --locked check advisories bans licenses sources
    ```
 5. Commit with clear, descriptive commit messages and open a Pull Request on GitHub.
 

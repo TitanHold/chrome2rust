@@ -688,7 +688,6 @@ version = "0.2.2"
 dependencies = [
  "aes",
  "aes-gcm",
- "anyhow",
  "cbc",
  "chrono",
  "dirs",
@@ -734,7 +733,6 @@ dependencies = [
 name = "chrome2rust-iced"
 version = "0.2.2"
 dependencies = [
- "anyhow",
  "arboard",
  "chrome2rust-cache",
  "chrome2rust-core",
