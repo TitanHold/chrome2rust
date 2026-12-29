@@ -17,12 +17,7 @@ edition = "2024"
 rust-version = "1.92"
 license = "Apache-2.0"
 repository = "https://github.com/TitanHold/chrome2rust"
-homepage = "https://guap.ca/chrome2rust/"
-documentation = "https://guap.ca/chrome2rust/"
 authors = ["Chrome2Rust Contributors"]
-description = "100% pure-Rust native Win32 (WinSafe) & cross-platform Iced Google Chrome cache inspector, User Data forensic workstation, CLI, and MCP server"
-keywords = ["chrome", "forensics", "cache", "mcp", "merkle"]
-categories = ["command-line-utilities", "gui", "development-tools"]
 
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "deny"

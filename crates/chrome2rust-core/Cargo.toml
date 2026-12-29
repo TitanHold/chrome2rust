@@ -13,7 +13,6 @@ description = "Core browser models, timestamps, path discovery, SQLite safe snap
 workspace = true
 
 [dependencies]
-anyhow.workspace = true
 thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true
