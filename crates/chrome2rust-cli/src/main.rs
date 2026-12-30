@@ -68,7 +68,7 @@ impl From<CliOperatingMode> for OperatingMode {
     author = "Chrome2Rust Contributors",
     version,
     about = "Universal high-performance Google Chrome HTTP cache inspector and User Data forensic suite in 100% pure Rust",
-    long_about = "Analyze Google Chrome / Chromium HTTP caches (Simple Cache & Blockfile) and complete User Data directories in pure Rust.\n\nDefaults to strictly read-only Forensics mode; pass `--mode admin` (or `--maintenance`) to enable standalone cache deletion. Invoke without arguments or run `chrome2rust gui` to launch the native desktop forensic console (`chrome2rust-win32` on Windows, `chrome2rust-iced` on Linux or via `--iced`)."
+    long_about = "Analyze Google Chrome / Chromium HTTP caches (Simple Cache & Blockfile) and complete User Data directories in pure Rust.\n\nDefaults to strictly read-only Forensics mode; supply `--mode admin` (or `--maintenance`) to enable standalone cache deletion. Invoke without arguments or run `chrome2rust gui` to launch the native desktop forensic console (`chrome2rust-win32` on Windows, `chrome2rust-iced` on Linux or via `--iced`)."
 )]
 pub struct Cli {
     /// Logging verbosity level (error, warn, info, debug, trace)
