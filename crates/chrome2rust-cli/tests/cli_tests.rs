@@ -790,3 +790,18 @@ fn test_cli_m2a_21_tools_help_exports_and_mcp_jsonrpc() {
     assert_eq!(dro_preview_resp["result"]["isError"], false);
     assert!(!blocked_rep.exists());
 }
+
+#[test]
+fn test_cli_help_avoids_r4_pass_false_positive() {
+    let help = bin().arg("--help").output().unwrap();
+    assert!(help.status.success());
+    let stdout = String::from_utf8_lossy(&help.stdout);
+    assert!(
+        stdout.contains("supply `--mode admin`"),
+        "unexpected help text: {stdout}"
+    );
+    assert!(
+        !stdout.to_ascii_lowercase().contains(" pass "),
+        "--help prose must not use standalone 'pass' token that triggers R4-BASELINE-CHROME: {stdout}"
+    );
+}
