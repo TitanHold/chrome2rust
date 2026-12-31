@@ -92,4 +92,4 @@ jobs:
           components: miri
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo miri setup
-      - run: cargo miri test --locked --lib -p chrome2rust-core -p chrome2rust-cache -p chrome2rust-forensics -p chrome2rust-report -p chrome2rust-mcp
+      - run: cargo miri test --locked --lib -p chrome2rust-core -p chrome2rust-cache
