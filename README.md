@@ -6,8 +6,8 @@ Part of the **GUAP** Ecosystem (`guap.ca`) • [**Project Hub & Web Documentatio
 [![CI](https://github.com/TitanHold/chrome2rust/actions/workflows/ci.yml/badge.svg)](https://github.com/TitanHold/chrome2rust/actions/workflows/ci.yml)
 [![Rust: 2024](https://img.shields.io/badge/Rust-2024%20(1.92%2B)-orange.svg)](Cargo.toml)
 [![Forensics: Read-Only](https://img.shields.io/badge/Forensics-Read--Only%20Snapshots-success.svg)](crates/chrome2rust-forensics)
-[![Architecture: 8 Crates](https://img.shields.io/badge/Workspace-8%20Crates-emerald.svg)](Cargo.toml)
-[![GUI: WinSafe Win32 + Iced 0.14](https://img.shields.io/badge/GUI-WinSafe%20Win32%20%2B%20Iced%200.14-cyan.svg)](crates/chrome2rust-win32)
+[![Architecture: 7 Crates](https://img.shields.io/badge/Workspace-7%20Crates-emerald.svg)](Cargo.toml)
+[![GUI: Iced 0.14 (tiny-skia)](https://img.shields.io/badge/GUI-Iced%200.14%20(tiny--skia)-cyan.svg)](crates/chrome2rust-iced)
 [![MCP: stdio JSON-RPC](https://img.shields.io/badge/MCP-stdio%20JSON--RPC%202.0%20(29%20Tools)-purple.svg)](crates/chrome2rust-mcp)
 
 > [!WARNING]
@@ -22,14 +22,12 @@ Ready-to-submit **WinGet** & **Linux Homebrew** manifests live in [`packaging/`]
 
 - **Initial v1 Alpha Release (`2026.12.20-d7f5`)**: [Chrome2Rust v1 Alpha (2026.12.20-d7f5)](https://github.com/TitanHold/chrome2rust/releases/tag/2026.12.20-d7f5) *(Windows `x86_64` static CRT + Linux `x86_64`; clean-OS Windows Sandbox verified in `gate-20261215092540`)*.
 
-| Native Win32 (`chrome2rust-win32.exe`) | Cross-Platform Iced 0.14 (`chrome2rust-iced`) |
-| :---: | :---: |
-| ![chrome2rust Win32 GUI](docs/screenshots/chrome2rust-win32.png) | ![chrome2rust Iced GUI](docs/screenshots/chrome2rust-iced.png) |
+| Cross-Platform Iced 0.14 (`chrome2rust-iced`) |
+| :---: |
+| ![chrome2rust Iced GUI](docs/screenshots/chrome2rust-iced.png) |
 <!-- GUAP-ALPHA-END -->
 
-**`chrome2rust`** is a memory-safe, cross-platform Chromium-family cache inspection and `User Data` forensic workstation written in **100% pure Rust**. It runs in **strictly read-only Forensics mode by default** and requires an explicit opt-in **Admin/Maintenance mode** (`--mode admin` or `--maintenance`) before deleting standalone cache files. Developed by **Andrew Paolucci**, it provides **two specialized pure-Rust desktop GUIs** alongside the CLI and MCP server:
-1. **`chrome2rust-win32`** (**WinSafe `0.0.29`**) — Zero-GPU authentic native Win32 Common Controls GUI (ComCtl v6, Per-Monitor DPI v2, Vista+ COM dialogs), built for Windows Desktops, forensic triage over **Windows Server RDP**, and Hyper-V/VMware VMs.
-2. **`chrome2rust-iced`** (**Iced `0.14`**) — Consistent cross-platform retained-mode GUI (pure-Rust `tiny-skia` software renderer) targeting **Windows** (`x86_64`) and **Linux** (`x86_64`) (`chrome2rust gui --iced`).
+**`chrome2rust`** is a memory-safe, cross-platform Chromium-family cache inspection and `User Data` forensic workstation written in **100% pure Rust**. It runs in **strictly read-only Forensics mode by default** and requires an explicit opt-in **Admin/Maintenance mode** (`--mode admin` or `--maintenance`) before deleting standalone cache files. Developed by **Andrew Paolucci**, it provides a unified cross-platform **`chrome2rust-iced`** (**Iced `0.14`**, pure-Rust `tiny-skia` software renderer) desktop GUI targeting **Windows** (`x86_64`) and **Linux** (`x86_64`) with zero GPU driver requirement, alongside the CLI and MCP server.
 
 ---
 
@@ -43,7 +41,7 @@ Ready-to-submit **WinGet** & **Linux Homebrew** manifests live in [`packaging/`]
 | **Payload Magic Carving** | **60+ binary signatures with `Content-Type` mismatch detection** | Extension guessing from URL query | Basic MIME classification |
 | **Locked Profile Snapshots** | **Non-destructive atomic WAL/SHM copying (zero mutation)** | Fails on locked files or locks DB | Copy without active WAL merge |
 | **AI Agent Integration** | **Native `stdio` Model Context Protocol (MCP) server (29 tools)** | None | None |
-| **Desktop GUI Console** | **Dual Pure-Rust GUIs: Native Win32 (`winsafe`) + Cross-Platform Iced `0.14` (`tiny-skia`)** | Classic Win32 MFC (Windows-only) | Local web server in default browser |
+| **Desktop GUI Console** | **Pure-Rust Cross-Platform Iced `0.14` (`tiny-skia` CPU renderer)** | Classic Win32 MFC (Windows-only) | Local web server in default browser |
 | **Throughput & Footprint** | **Pure-Rust streaming parser** *(not benchmarked yet)* | Fast, but Windows-only | Python runtime GC overhead |
 | **Chain of Custody** | **RFC 6234 Balanced Binary Merkle Tree Root Hash** | Basic file hash list | Custom SQLite export log |
 
@@ -62,7 +60,7 @@ Ready-to-submit **WinGet** & **Linux Homebrew** manifests live in [`packaging/`]
 | **Chain-of-Custody Merkle Audits** | Computes deterministic per-artifact SHA-256 digests and balanced binary RFC 6234 Merkle roots exported as CSV or JSON (`--audit-manifest` / `chrome2rust custody`) |
 | **Air-Gapped Forensic Reports** | Self-contained HTML (zero external CDN requests, interactive dark/light theme, SVG charts, sortable tables), JSON, and Markdown bundles |
 | **Model Context Protocol (MCP)** | Built-in JSON-RPC 2.0 `stdio` MCP server (`chrome2rust mcp` & `chrome2rust-mcp`) exposing structured profile discovery, cache inspection, forensic analysis, reporting, and custody tools to AI agents |
-| **Native Pure-Rust Dual GUIs** | Native WinSafe Win32 (`chrome2rust-win32`) on Windows + cross-platform Iced 0.14 (`chrome2rust-iced`) on Windows (`--iced`) and Linux — zero WebView, Electron, or Node.js dependencies |
+| **Native Pure-Rust GUI** | Cross-platform Iced 0.14 (`chrome2rust-iced`, `tiny-skia`) on Windows and Linux — zero WebView, Electron, or Node.js dependencies |
 
 ---
 
@@ -76,7 +74,7 @@ cd chrome2rust
 cargo build --workspace --release
 ```
 
-Workspace binaries emitted under `target/release/`: `chrome2rust` (CLI & launcher), `chrome2rust-win32` (Windows Native Win32 Console), `chrome2rust-iced` (Cross-Platform Iced Console), and `chrome2rust-mcp` (29-tool `stdio` MCP server).
+Workspace binaries emitted under `target/release/`: `chrome2rust` (CLI & launcher), `chrome2rust-iced` (Cross-Platform Iced Console), and `chrome2rust-mcp` (29-tool `stdio` MCP server).
 
 ---
 
@@ -84,7 +82,7 @@ Workspace binaries emitted under `target/release/`: `chrome2rust` (CLI & launche
 
 ```text
 chrome2rust/
-├── Cargo.toml                         # Workspace root manifest (8 modular crates, MSRV 1.92, Apache-2.0)
+├── Cargo.toml                         # Workspace root manifest (7 modular crates, MSRV 1.92, Apache-2.0)
 ├── deny.toml                          # cargo-deny v2 supply-chain & license audit policy
 ├── mcp.json                           # Standard MCP server client configuration
 ├── packaging/                         # WinGet & Homebrew package manager manifests
@@ -95,7 +93,6 @@ chrome2rust/
 │   ├── chrome2rust-report/            # Self-contained offline HTML, JSON, and Markdown forensic report generators + end-to-end integration tests
 │   ├── chrome2rust-mcp/               # Model Context Protocol (MCP) JSON-RPC 2.0 stdio server & standalone `chrome2rust-mcp` binary
 │   ├── chrome2rust-cli/               # Unified CLI engine (`chrome2rust`): profiles, sniff, cache, analyze, report, custody, pick, gui, mcp
-│   ├── chrome2rust-win32/             # Native zero-GPU Win32 desktop console on WinSafe 0.0.29 (`chrome2rust-win32`)
 │   └── chrome2rust-iced/              # Cross-platform Iced 0.14 desktop console (`chrome2rust-iced`: Linux, Windows)
 └── .github/workflows/                 # Cross-platform CI (`fmt`, `clippy`, `test`, `cargo-deny`, `release`) and GitHub Release packaging
 ```
@@ -138,7 +135,7 @@ cd chrome2rust
 # Run all workspace unit and integration tests
 cargo test --workspace
 
-# Build optimized release binaries (`chrome2rust`, `chrome2rust-win32`, `chrome2rust-iced`, `chrome2rust-mcp`)
+# Build optimized release binaries (`chrome2rust`, `chrome2rust-iced`, `chrome2rust-mcp`)
 cargo build --workspace --release
 ```
 
@@ -147,17 +144,14 @@ cargo build --workspace --release
 cargo build --release -p chrome2rust-cli -p chrome2rust-mcp
 ```
 
-### Launch Dual Desktop Consoles (`chrome2rust-win32` & `chrome2rust-iced`)
+### Launch Desktop Console (`chrome2rust-iced`)
 ```bash
-# Default launch: `chrome2rust-win32` on Windows, `chrome2rust-iced` on Linux
+# Default launch: `chrome2rust-iced` on Windows and Linux (`tiny-skia` CPU renderer)
 chrome2rust
 chrome2rust gui
 
-# Launch the cross-platform Iced 0.14 GUI explicitly on Windows (supports `ICED_BACKEND=tiny-skia`)
-chrome2rust gui --iced
-
-# Or invoke a desktop binary directly with a target directory:
-chrome2rust-win32 "C:\Users\Alice\AppData\Local\Google\Chrome\User Data"
+# Or invoke the desktop binary directly with a target directory:
+chrome2rust-iced "C:\Users\Alice\AppData\Local\Google\Chrome\User Data"
 chrome2rust-iced "/path/to/Chrome/User Data"
 ```
 
@@ -308,7 +302,7 @@ Explore the full [**`chrome2rust` Project Wiki**](https://github.com/TitanHold/c
 
 ## Security Hardening & Supply Chain
 
-- **`#![forbid(unsafe_code)]` Core & Tooling**: Compiled with `#![forbid(unsafe_code)]` across `core`, `cache`, `forensics`, `report`, `mcp`, `cli`, and `iced` (`unsafe` isolated strictly to native Win32 windowing calls in `chrome2rust-win32`).
+- **`#![forbid(unsafe_code)]` Core & Tooling**: Compiled with `#![forbid(unsafe_code)]` across `core`, `cache`, `forensics`, `report`, `mcp`, `cli`, and `iced`.
 - **Standards & Hardening**: See [Security & Stability](https://github.com/TitanHold/chrome2rust/wiki/Security-and-Stability) and [`guap-kit/docs/RUST_HARDENING_STANDARDS.md`](https://github.com/TitanHold/guap-kit/blob/main/docs/RUST_HARDENING_STANDARDS.md) (`[workspace.lints]`, `nextest` + Miri verification, `cargo deny`, and UI consolidation roadmap).
 - **Air-Gapped HTML Report & Export CSP**: Generated forensic reports and cache HTML exports enforce `Content-Security-Policy: default-src 'none'; ...` with zero network dependencies.
 - **MSVC Binary Mitigations & SBOM**: Windows `x86_64` MSVC release builds combine `/STACK:16777216`, Control Flow Guard (`-C control-flow-guard=on`), and CET Shadow Stack (`/CETCOMPAT`), and all release archives ship `SBOM-crates.txt` (`cargo tree --workspace --locked`).
@@ -325,4 +319,4 @@ Licensed under the [Apache License, Version 2.0](LICENSE) (see also [NOTICE](NOT
 - **Andrew Paolucci (@adpaolucci)** &mdash; Project Creator, Systems Architect & Lead Software Developer.
 - **Antigravity (Google DeepMind)** &mdash; Agentic AI Technical Collaborator (MCP server, multi-codec decompression pipeline, Simple Cache stream verification).
 - **Chromium Open Source Project** &mdash; Specifications for Simple Cache, Blockfile, and Chromium User Data profiles.
-- **Rust Ecosystem & Community** &mdash; Maintainers of `winsafe`, `iced`, `rusqlite`, `brotli`, `ruzstd`, `snap`, and `clap`.
+- **Rust Ecosystem & Community** &mdash; Maintainers of `iced`, `rusqlite`, `brotli`, `ruzstd`, `snap`, and `clap`.

@@ -7,7 +7,6 @@ members = [
     "crates/chrome2rust-report",
     "crates/chrome2rust-mcp",
     "crates/chrome2rust-cli",
-    "crates/chrome2rust-win32",
     "crates/chrome2rust-iced",
 ]
 
@@ -40,7 +39,6 @@ chrome2rust-mcp = { path = "crates/chrome2rust-mcp" }
 guap-table = { path = "../guap-kit/crates/guap-table" }
 guap-export = { path = "../guap-kit/crates/guap-export" }
 guap-mcp = { path = "../guap-kit/crates/guap-mcp" }
-guap-gui-win32 = { path = "../guap-kit/crates/guap-gui-win32", default-features = false }
 guap-gui-iced = { path = "../guap-kit/crates/guap-gui-iced" }
 
 anyhow = "1.0"
@@ -72,7 +70,6 @@ clap = { version = "4.6", features = ["derive"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 ctrlc = "3.4"
-winsafe = { version = "0.0.29", features = ["gui", "shell"] }
 iced = { version = "0.14", default-features = false, features = ["tiny-skia", "crisp", "web-colors", "tokio", "linux-theme-detection", "x11", "wayland"] }
 rfd = "0.18"
 arboard = "3.6"

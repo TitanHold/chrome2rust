@@ -16,4 +16,4 @@ body:
     id: target
     attributes:
       label: Affected Surface(s)
-      description: e.g., Win32 GUI, Iced GUI, CLI, MCP Server, Report Exporter.
+      description: e.g., Iced GUI, CLI, MCP Server, Report Exporter.
