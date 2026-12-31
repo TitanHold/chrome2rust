@@ -129,7 +129,7 @@ pub(crate) fn read_regular_file_capped_in_root(
         path: path.display().to_string(),
         source: e,
     })?;
-    let mut buf = Vec::with_capacity(meta.len().min(max_bytes) as usize);
+    let mut buf = Vec::with_capacity(usize::try_from(meta.len().min(max_bytes)).unwrap_or(0));
     file.take(max_bytes.saturating_add(1))
         .read_to_end(&mut buf)
         .map_err(|e| ChromeError::Io {

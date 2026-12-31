@@ -1,3 +1,6 @@
+#![forbid(unsafe_code)]
+#![allow(clippy::cast_possible_truncation)]
+
 use crc32fast::Hasher;
 use flate2::Compression;
 use flate2::write::GzEncoder;

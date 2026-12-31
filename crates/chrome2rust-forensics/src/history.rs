@@ -106,6 +106,7 @@ pub fn decode_transition(raw: i64) -> (String, Vec<String>) {
 
 fn decode_qualifiers(raw: i64) -> Vec<String> {
     let mut q = Vec::new();
+    #[allow(clippy::cast_possible_truncation)]
     let u = raw as u32;
     if (u & 0x0080_0000) != 0 {
         q.push("BLOCKED".into());

@@ -1021,6 +1021,7 @@ impl TableProvider for VideoCarveTableProvider {
 }
 
 #[cfg(test)]
+#[allow(clippy::cast_possible_truncation)]
 mod tests {
     use super::*;
 

@@ -746,7 +746,7 @@ fn looks_like_raw_mp3_frames(b: &[u8]) -> bool {
         if frame_size < 24 {
             return None;
         }
-        Some((ver_bits, sr_idx as u8, frame_size))
+        Some((ver_bits, u8::try_from(sr_idx).unwrap_or(0), frame_size))
     };
 
     let Some((ver1, sr1, len1)) = parse_frame(b) else {

@@ -155,11 +155,11 @@ pub fn decompress_mozlz4(input: &[u8]) -> Result<Vec<u8>, ChromeError> {
 pub fn compress_mozlz4_literals(input: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(12 + input.len() + 16);
     out.extend_from_slice(MOZLZ4_MAGIC);
-    out.extend_from_slice(&(input.len() as u32).to_le_bytes());
+    out.extend_from_slice(&u32::try_from(input.len()).unwrap_or(u32::MAX).to_le_bytes());
 
     if !input.is_empty() {
         let len = input.len();
-        let top = len.min(15) as u8;
+        let top = u8::try_from(len.min(15)).unwrap_or(15);
         out.push(top << 4);
         if len >= 15 {
             let mut rem = len - 15;
@@ -167,7 +167,7 @@ pub fn compress_mozlz4_literals(input: &[u8]) -> Vec<u8> {
                 out.push(255);
                 rem -= 255;
             }
-            out.push(rem as u8);
+            out.push(u8::try_from(rem).unwrap_or(0));
         }
         out.extend_from_slice(input);
     }

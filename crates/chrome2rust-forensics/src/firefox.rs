@@ -1341,7 +1341,8 @@ fn extract_fx_tab(
     let idx_1based = tab
         .get("index")
         .and_then(|v| v.as_u64())
-        .unwrap_or(entries.len() as u64) as usize;
+        .and_then(|n| usize::try_from(n).ok())
+        .unwrap_or(entries.len());
     let active = idx_1based.saturating_sub(1).min(entries.len() - 1);
     let entry = &entries[active];
     let url = entry.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string();

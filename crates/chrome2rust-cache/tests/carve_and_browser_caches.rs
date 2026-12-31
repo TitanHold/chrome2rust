@@ -1,3 +1,6 @@
+#![forbid(unsafe_code)]
+#![allow(clippy::cast_possible_truncation)]
+
 use chrome2rust_cache::carve_images::carve_images;
 use chrome2rust_cache::carve_video::carve_video;
 use crc32fast::Hasher;

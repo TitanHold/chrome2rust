@@ -136,7 +136,7 @@ pub fn parse_storage_and_misc(profile_dir: &Path, warnings: &mut Vec<DiagnosticW
             .conn
             .query_row("SELECT COUNT(*) FROM favicons", [], |r| r.get::<_, i64>(0))
     {
-        out.favicons_count = cnt.max(0) as usize;
+        out.favicons_count = usize::try_from(cnt.max(0)).unwrap_or(usize::MAX);
     }
 
     // 6. Shortcuts (Omnibox history)
@@ -223,7 +223,7 @@ pub fn parse_storage_and_misc(profile_dir: &Path, warnings: &mut Vec<DiagnosticW
             .conn
             .query_row("SELECT COUNT(*) FROM certificates", [], |r| r.get::<_, i64>(0))
     {
-        out.certificates_count = cnt.max(0) as usize;
+        out.certificates_count = usize::try_from(cnt.max(0)).unwrap_or(usize::MAX);
     }
 
     out

@@ -294,7 +294,7 @@ pub fn generate_findings_and_stats(profiles: &[ProfileAnalysis]) -> (Vec<Forensi
                     domain: host,
                     ..Default::default()
                 });
-                st.history_visits += u.visit_count.max(1) as usize;
+                st.history_visits += usize::try_from(u.visit_count.max(1)).unwrap_or(usize::MAX);
             }
         }
         for c in &p.cache_entries {

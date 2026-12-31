@@ -617,6 +617,7 @@ pub fn read_blockfile_data(cache_dir: &Path, loc: &BlockfileDataLocation) -> Res
 fn _unused(_: u16, _: PathBuf) {}
 
 #[cfg(test)]
+#[allow(clippy::cast_possible_truncation)]
 mod tests {
     use super::*;
     use tempfile::TempDir;

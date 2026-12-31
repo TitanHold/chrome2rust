@@ -281,8 +281,9 @@ pub fn parse_http_response_info(stream0: &[u8]) -> HttpResponseMetadata {
         }
         if let Some(port) = r.read_u32()
             && (1..=65535).contains(&port)
+            && let Ok(port_u16) = u16::try_from(port)
         {
-            meta.server_port = Some(port as u16);
+            meta.server_port = Some(port_u16);
         }
     }
 
@@ -422,6 +423,7 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 #[cfg(test)]
+#[allow(clippy::cast_possible_truncation)]
 mod tests {
     use super::*;
 
