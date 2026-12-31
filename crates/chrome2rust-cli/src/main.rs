@@ -68,7 +68,7 @@ impl From<CliOperatingMode> for OperatingMode {
     author = "Chrome2Rust Contributors",
     version,
     about = "Universal high-performance Google Chrome HTTP cache inspector and User Data forensic suite in 100% pure Rust",
-    long_about = "Analyze Google Chrome / Chromium HTTP caches (Simple Cache & Blockfile) and complete User Data directories in pure Rust.\n\nDefaults to strictly read-only Forensics mode; supply `--mode admin` (or `--maintenance`) to enable standalone cache deletion. Invoke without arguments or run `chrome2rust gui` to launch the native desktop forensic console (`chrome2rust-win32` on Windows, `chrome2rust-iced` on Linux or via `--iced`)."
+    long_about = "Analyze Google Chrome / Chromium HTTP caches (Simple Cache & Blockfile) and complete User Data directories in pure Rust.\n\nDefaults to strictly read-only Forensics mode; supply `--mode admin` (or `--maintenance`) to enable standalone cache deletion. Invoke without arguments or run `chrome2rust gui` to launch the cross-platform Iced desktop forensic console (`chrome2rust-iced`)."
 )]
 pub struct Cli {
     /// Logging verbosity level (error, warn, info, debug, trace)
@@ -135,7 +135,7 @@ pub enum Commands {
     /// Launch native host OS file/folder picker dialog and output the selected path
     Pick(PickArgs),
 
-    /// Launch the desktop forensic GUI (`chrome2rust-win32` on Windows, `chrome2rust-iced` on Linux or with `--iced`)
+    /// Launch the cross-platform Iced desktop forensic GUI (`chrome2rust-iced`)
     Gui(GuiArgs),
 
     /// Run Model Context Protocol (MCP) server over standard I/O (JSON-RPC)
@@ -181,7 +181,7 @@ pub struct GuiArgs {
     #[arg(value_name = "PATH")]
     pub path: Option<PathBuf>,
 
-    /// Launch the cross-platform Iced GUI instead of the Windows-native Win32 GUI
+    /// Compatibility flag (Iced is now the default GUI on all platforms)
     #[arg(long)]
     pub iced: bool,
 
@@ -1392,15 +1392,8 @@ fn cmd_gui(args: GuiArgs, pick: bool, mode: OperatingMode) -> Result<()> {
             .unwrap_or_else(|| PathBuf::from(bin_name))
     };
 
-    let candidate = if cfg!(windows) && !args.iced {
-        let win32_bin = resolve_candidate("chrome2rust-win32.exe");
-        let iced_bin = resolve_candidate("chrome2rust-iced.exe");
-        if win32_bin.is_file() || !iced_bin.is_file() {
-            win32_bin
-        } else {
-            iced_bin
-        }
-    } else if cfg!(windows) {
+    let _ = args.iced;
+    let candidate = if cfg!(windows) {
         resolve_candidate("chrome2rust-iced.exe")
     } else {
         resolve_candidate("chrome2rust-iced")

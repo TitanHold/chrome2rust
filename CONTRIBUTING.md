@@ -4,15 +4,14 @@ Thank you for your interest in contributing to `chrome2rust`!
 
 ## Code Architecture
 
-The workspace is organized into 8 modular crates:
+The workspace is organized into 7 modular crates:
 - `crates/chrome2rust-core`: Core models, timestamps, profile/path discovery, SQLite safe snapshot reader, optional decryption primitives, and `tracing` logging setup.
 - `crates/chrome2rust-cache`: Dual-backend Chrome HTTP cache readers (`Simple Cache` & `Blockfile`), `HttpResponseInfo` pickle decoder, decompression, extraction, deletion, and multi-format table exporter.
 - `crates/chrome2rust-forensics`: Read-only Chrome `User Data` artifact analyzers (`History`, `Cookies`, `Login Data`, `Web Data`, `Bookmarks`, `Preferences`, `Extensions`, `Sessions` SNSS, `LevelDB` storage), cross-artifact findings, timeline, and SHA-256 chain-of-custody manifests.
 - `crates/chrome2rust-report`: Air-gapped interactive HTML, JSON, and Markdown forensic report generators.
 - `crates/chrome2rust-mcp`: Model Context Protocol (MCP) stdio server for AI agents and forensic workflows (`chrome2rust-mcp`).
-- `crates/chrome2rust-cli`: Unified command-line interface binary (`chrome2rust`) that launches `chrome2rust-win32` (Windows default) or `chrome2rust-iced` (Linux or `--iced`) when invoked with no arguments.
-- `crates/chrome2rust-win32`: Native zero-GPU Win32 desktop forensic console built on `winsafe` (`chrome2rust-win32`).
-- `crates/chrome2rust-iced`: Cross-platform retained-mode desktop forensic console built on `iced` (`chrome2rust-iced`).
+- `crates/chrome2rust-cli`: Unified command-line interface binary (`chrome2rust`) that launches `chrome2rust-iced` when invoked with no arguments.
+- `crates/chrome2rust-iced`: Cross-platform retained-mode desktop forensic console built on `iced` with `tiny-skia` software rendering (`chrome2rust-iced`).
 
 ## Development Workflow
 

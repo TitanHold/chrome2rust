@@ -7,6 +7,9 @@ and releases follow **GUAP Policy G10** (`YYYY.MM.DD-<h4>` Git tags; Cargo SemVe
 
 ## [Unreleased]
 
+### Removed
+- **Legacy Win32 Desktop UI Retirement**: Removed the standalone Win32 desktop console crate and `guap-kit` Win32 UI / WinSafe dependencies, consolidating the desktop UI onto cross-platform `chrome2rust-iced` (`iced 0.14` with `tiny-skia` software rendering, `#![forbid(unsafe_code)]`).
+
 ### Added & Changed
 - **MSRV Alignment (`1.92`)**: Aligned declared `rust-version` and current docs from `1.89` to `1.92` to match resolved `rfd 0.18.0` (`rust-version = "1.92"`).
 - **MCP Pre-Execution Schema Validation & `guap/rollback` (`chrome2rust-mcp`, `chrome2rust-cache`)**:
@@ -18,21 +21,21 @@ and releases follow **GUAP Policy G10** (`YYYY.MM.DD-<h4>` Git tags; Cargo SemVe
 ## [0.2.2] - 2026-11-19
 
 ### Changed
-- **Dual-GUI Architecture (`chrome2rust-win32` + `chrome2rust-iced`)**: Replaced immediate-mode `eframe`/`egui` (`chrome2rust-gui`) with two specialized pure-Rust frontends: **`chrome2rust-win32`** (`winsafe 0.0.29`, zero-GPU native Win32 Common Controls v6, Per-Monitor DPI v2 manifest, embedded `app.ico`, COM dialogs) as the Windows default, and **`chrome2rust-iced`** (`iced 0.14` with `wgpu` + `tiny-skia` software rendering fallback and RGBA window icon) for Linux, macOS, and Windows (`chrome2rust gui --iced`).
+- **Dual-GUI Architecture (`chrome2rust-iced` + Legacy Win32 Retired)**: Replaced immediate-mode `eframe`/`egui` (`chrome2rust-gui`) with pure-Rust desktop frontends, now consolidated onto **`chrome2rust-iced`** (`iced 0.14` with `tiny-skia` software rendering and RGBA window icon) across Windows and Linux (`chrome2rust gui`).
 - **Apache-2.0 Licensing & Attribution**: Standardized repository license to `Apache-2.0` (`LICENSE`, `NOTICE`, `Cargo.toml`, `smithery.yaml`, `README.md`) matching `robocopy2rust`.
 - **MSRV `1.89`, Supply-Chain Audit & Packaging**: Pinned workspace `rust-version = "1.89"`, added `deny.toml` + `cargo-deny` CI job, Dependabot (`dependabot.yml`), GitHub issue/PR templates, updated GitHub Actions (`checkout@v7`, `upload-artifact@v7`, `download-artifact@v8`, `action-gh-release@v3`), and added ready-to-submit WinGet & Homebrew manifests in `packaging/`.
 
 ### Fixed
-- **Target Folder Selection & Worker Superseding (`chrome2rust-win32`, `chrome2rust-iced`)**: Removed automatic Frame-0 loading of the default local Chrome `User Data` directory when launching without a `PATH` argument, and implemented monotonically versioned `load_generation` tracking so selecting a target folder always supersedes any in-flight scan.
+- **Target Folder Selection & Worker Superseding (`chrome2rust-iced`)**: Removed automatic Frame-0 loading of the default local Chrome `User Data` directory when launching without a `PATH` argument, and implemented monotonically versioned `load_generation` tracking so selecting a target folder always supersedes any in-flight scan.
 - **Custom / Partial Target Folder Resolution (`chrome2rust-core`)**: Expanded `looks_like_profile_dir` and `resolve_target_path` to recognize modern `Network/Cookies`, `Login Data`, `Sessions`, `Local Storage/leveldb`, `Session Storage`, `IndexedDB`, and nested container folders (up to depth 3), and increased the `is_cache_data_dir` directory entry scan window.
 
 ### Added
-- **Dual-GUI CLI Launcher & `--pick` Support (`chrome2rust-cli`)**: Running `chrome2rust` without arguments or `chrome2rust gui` launches `chrome2rust-win32` on Windows and `chrome2rust-iced` on Unix or via `--iced`, forwarding `[PATH]`, `--pick`/`--browse`, `--decrypt`, and `--key`.
+- **GUI CLI Launcher & `--pick` Support (`chrome2rust-cli`)**: Running `chrome2rust` without arguments or `chrome2rust gui` launches `chrome2rust-iced`, forwarding `[PATH]`, `--pick`/`--browse`, `--decrypt`, and `--key`.
 
 ## [0.2.1] - 2026-11-15
 
 ### Fixed
-- **GUI Startup `RwLock` Deadlock (`chrome2rust-gui`)**: Hoisted `ctx.wants_keyboard_input()` outside `ctx.input(...)` in `AppState::handle_shortcuts` so `egui::Context` no longer self-deadlocks between an exclusive write lock and a nested read lock on Frame 0 before the Win32 window becomes visible.
+- **GUI Startup `RwLock` Deadlock (`chrome2rust-gui`)**: Hoisted `ctx.wants_keyboard_input()` outside `ctx.input(...)` in `AppState::handle_shortcuts` so `egui::Context` no longer self-deadlocks between an exclusive write lock and a nested read lock on Frame 0 before the desktop window becomes visible.
 - **Windows Console Window Suppression**: Enabled `#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]` in `chrome2rust-gui` so launching from Windows Explorer does not open an empty background console window.
 
 ### Changed
@@ -42,7 +45,7 @@ and releases follow **GUAP Policy G10** (`YYYY.MM.DD-<h4>` Git tags; Cargo SemVe
 
 ### Changed
 - **Modular Multi-Crate Architecture**: Refactored into 7 specialized workspace crates (`chrome2rust-core`, `chrome2rust-cache`, `chrome2rust-forensics`, `chrome2rust-report`, `chrome2rust-mcp`, `chrome2rust-cli`, `chrome2rust-gui`) with unified workspace dependencies and LTO release profile.
-- **Classic Win32/MMC Desktop Console (`chrome2rust-gui`)**: Split the monolithic GUI into modular `app`, `state`, and `views/` components with Classic Win2k/XP administrative styling (sunken white Console Tree, Win32 Details ListView, Classic Property Sheet inspector, flat utility toolbar, multi-segment sunken Status Bar, and etched GroupBox dialogs).
+- **Classic Desktop Console (`chrome2rust-gui`)**: Split the monolithic GUI into modular `app`, `state`, and `views/` components with Classic administrative styling (Console Tree, Details ListView, Property Sheet inspector, flat utility toolbar, multi-segment Status Bar, and GroupBox dialogs).
 
 ### Added
 - **Model Context Protocol Server (`chrome2rust-mcp` & `chrome2rust mcp`)**: JSON-RPC 2.0 MCP server exposing Chrome profile discovery, cache scanning/inspection/extraction, `User Data` forensic analysis, and offline report generation tools to AI workflows.

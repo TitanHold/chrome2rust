@@ -1,13 +1,12 @@
 {
   "name": "Chrome2Rust Forensic Workstation",
   "version": "0.2.2",
-  "description": "100% pure-Rust native Win32 (WinSafe) & cross-platform Iced forensic workstation (strictly read-only Forensics mode by default, opt-in Admin/Maintenance mode for standalone cache deletion), HTTP cache inspector, CLI, and MCP server for Google Chrome.",
+  "description": "100% pure-Rust cross-platform Iced forensic workstation (strictly read-only Forensics mode by default, opt-in Admin/Maintenance mode for standalone cache deletion), HTTP cache inspector, CLI, and MCP server for Google Chrome.",
   "repository": "https://github.com/TitanHold/chrome2rust",
   "homepage": "https://guap.ca/chrome2rust/",
   "license": "Apache-2.0",
   "binaries": [
     "chrome2rust",
-    "chrome2rust-win32",
     "chrome2rust-iced",
     "chrome2rust-mcp"
   ],
@@ -18,7 +17,7 @@
     "Multi-browser non-credential forensics across Firefox, Opera (Blink & Presto), and Safari",
     "Unified history/downloads/addons/bookmarks/autofill, search query extraction, and image EXIF + video stream carving",
     "Offline forensic blob decryption (user-supplied keys / Linux fallback; DPAPI/OS keyring classification-only) & SHA-256/512 Merkle chain of custody",
-    "Native Win32 (WinSafe) & Iced 0.14 dual GUIs with guap-kit data grids",
+    "Cross-platform zero-GPU Iced 0.14 (tiny-skia) desktop console with guap-kit data grids",
     "29-tool MCP JSON-RPC stdio server with ReadOnlyOnly default policy gate (8 legacy + 21 guap-mcp browser tools)"
   ],
   "mcp_tools_count": 29,

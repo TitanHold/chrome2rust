@@ -16,7 +16,7 @@ winget validate --manifest .\packaging\winget\manifests\t\TitanHold\chrome2rust\
 wingetcreate submit .\packaging\winget\manifests\t\TitanHold\chrome2rust\0.2.2
 ```
 
-Installed portable command aliases: `chrome2rust`, `chrome2rust-win32`, `chrome2rust-iced`, `chrome2rust-mcp`.
+Installed portable command aliases: `chrome2rust`, `chrome2rust-iced`, `chrome2rust-mcp`.
 
 ## 2. Homebrew (`Linux`; macOS is currently not supported for the time being)
 

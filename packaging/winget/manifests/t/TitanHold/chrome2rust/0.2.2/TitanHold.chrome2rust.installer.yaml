@@ -7,8 +7,6 @@ NestedInstallerType: portable
 NestedInstallerFiles:
   - RelativeFilePath: chrome2rust.exe
     PortableCommandAlias: chrome2rust
-  - RelativeFilePath: chrome2rust-win32.exe
-    PortableCommandAlias: chrome2rust-win32
   - RelativeFilePath: chrome2rust-iced.exe
     PortableCommandAlias: chrome2rust-iced
   - RelativeFilePath: chrome2rust-mcp.exe
