@@ -524,6 +524,7 @@ mod tests {
     use tempfile::TempDir;
 
     #[test]
+    #[cfg_attr(miri, ignore = "calls rusqlite C FFI; verified natively")]
     fn test_safari_cache_db_nskeyed_and_fscacheddata() {
         let dir = TempDir::new().unwrap();
         let fs_dir = dir.path().join("fsCachedData");
@@ -585,6 +586,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "calls rusqlite C FFI; verified natively")]
     fn test_safari_cache_db_text_inline_fallback_when_not_on_fs() {
         let dir = TempDir::new().unwrap();
         let db_path = dir.path().join("Cache.db");

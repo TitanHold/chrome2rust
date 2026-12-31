@@ -101,6 +101,7 @@ fn test_mcp_manifest_and_custody_dispatch() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "calls rusqlite C FFI; verified natively")]
 fn test_mcp_all_29_tools_readonly_policy_and_r4_checks() {
     let manifest = get_tools_manifest();
     let arr = manifest.as_array().unwrap();
@@ -499,6 +500,7 @@ fn write_simple_cache_entry(dir: &Path, filename: &str, url: &str, content_type:
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "calls rusqlite C FFI; verified natively")]
 fn test_phase1c_schema_validation_precedence_sort_and_browser_alignment() {
     let init = handle_jsonrpc_request(&json!({
         "jsonrpc": "2.0",

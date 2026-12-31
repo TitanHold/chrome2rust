@@ -457,6 +457,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg_attr(miri, ignore = "calls rusqlite C FFI; verified natively")]
     fn test_parse_history_corrupted_negative_ids_no_overflow() {
         let dir = tempfile::tempdir().expect("tempdir");
         let db_path = dir.path().join("History");
