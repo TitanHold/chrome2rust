@@ -774,6 +774,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "72 MiB Snappy stress test; verified natively")]
     fn test_parse_ldb_table_enforces_cumulative_decompression_cap() {
         let mut table = Vec::new();
         let mut index_block = Vec::new();

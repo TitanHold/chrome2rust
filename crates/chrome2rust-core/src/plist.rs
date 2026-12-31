@@ -1032,6 +1032,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "large DAG stress/wall-clock budget test; verified natively")]
     fn test_bplist00_diamond_dag_budget_rejects_promptly() {
         for depth in [24usize, 60usize] {
             let dag = build_diamond_dag_bplist(depth);
@@ -1050,6 +1051,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "64 MiB DAG stress/wall-clock budget test; verified natively")]
     fn test_bplist00_shared_blob_dag_byte_budget_rejects_promptly() {
         // Object 0: Array referencing object 1 200 times (only 201 nodes << MAX_PLIST_DECODED_NODES)
         // Object 1: 512 KiB Data blob -> 200 * 512 KiB = 100 MiB > 64 MiB MAX_PLIST_DECODED_BYTES
@@ -1100,6 +1102,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "250k-node XML stress test; verified natively")]
     fn test_xml_plist_enforces_node_budget() {
         let mut xml = String::from("<plist><array>");
         for _ in 0..250_005 {
