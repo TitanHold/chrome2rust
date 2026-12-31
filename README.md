@@ -309,6 +309,7 @@ Explore the full [**`chrome2rust` Project Wiki**](https://github.com/TitanHold/c
 ## Security Hardening & Supply Chain
 
 - **`#![forbid(unsafe_code)]` Core & Tooling**: Compiled with `#![forbid(unsafe_code)]` across `core`, `cache`, `forensics`, `report`, `mcp`, `cli`, and `iced` (`unsafe` isolated strictly to native Win32 windowing calls in `chrome2rust-win32`).
+- **Standards & Hardening**: See [Security & Stability](https://github.com/TitanHold/chrome2rust/wiki/Security-and-Stability) and [`guap-kit/docs/RUST_HARDENING_STANDARDS.md`](https://github.com/TitanHold/guap-kit/blob/main/docs/RUST_HARDENING_STANDARDS.md) (`[workspace.lints]`, `nextest` + Miri verification, `cargo deny`, and UI consolidation roadmap).
 - **Air-Gapped HTML Report & Export CSP**: Generated forensic reports and cache HTML exports enforce `Content-Security-Policy: default-src 'none'; ...` with zero network dependencies.
 - **MSVC Binary Mitigations & SBOM**: Windows `x86_64` MSVC release builds combine `/STACK:16777216`, Control Flow Guard (`-C control-flow-guard=on`), and CET Shadow Stack (`/CETCOMPAT`), and all release archives ship `SBOM-crates.txt` (`cargo tree --workspace --locked`).
 

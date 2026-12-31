@@ -979,7 +979,7 @@ impl Win32App {
 
     fn layout_active_tab_page(&self, active_idx: u32) {
         for (i, pg) in self.tab_pages.iter().enumerate() {
-            if i as u32 != active_idx {
+            if i != active_idx as usize {
                 let _ = pg.hwnd().ShowWindow(co::SW::HIDE);
             }
         }
@@ -1072,7 +1072,10 @@ impl Win32App {
                 items.push(format!("{} ({})", p.profile_name, p.cache_entries.len()));
             }
             let _ = self.profile_combo.items().add(&items);
-            let sel = st.selected_profile_idx.map(|i| (i + 1) as u32).unwrap_or(0);
+            let sel = st
+                .selected_profile_idx
+                .and_then(|i| u32::try_from(i + 1).ok())
+                .unwrap_or(0);
             self.profile_combo.items().select(Some(sel));
         } else {
             let _ = self.profile_combo.items().add(&["(No target loaded)"]);

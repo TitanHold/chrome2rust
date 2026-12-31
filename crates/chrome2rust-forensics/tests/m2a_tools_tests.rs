@@ -1,3 +1,6 @@
+#![forbid(unsafe_code)]
+#![allow(clippy::cast_possible_truncation)]
+
 use chrome2rust_cache::firefox::build_synthetic_firefox_cache2_entry;
 use chrome2rust_cache::opera::build_synthetic_presto_dcache4;
 use chrome2rust_core::mozlz4::compress_mozlz4_literals;

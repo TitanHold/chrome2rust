@@ -1257,7 +1257,9 @@ pub fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
             };
             let (mut entries, warnings) = load_cache_from_paths(&dirs, &opts);
             sort_cache_entries(&mut entries, CacheSortField::LastAccessed, true, None);
-            let limit = args["limit"].as_u64().unwrap_or(100) as usize;
+            let limit = args["limit"]
+                .as_u64()
+                .map_or(100, |n| usize::try_from(n).unwrap_or(usize::MAX));
             let total = entries.len();
             entries.truncate(limit);
             Ok(json!({

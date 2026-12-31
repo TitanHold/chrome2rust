@@ -106,6 +106,7 @@ pub fn decode_transition(raw: i64) -> (String, Vec<String>) {
 
 fn decode_qualifiers(raw: i64) -> Vec<String> {
     let mut q = Vec::new();
+    #[allow(clippy::cast_possible_truncation)]
     let u = raw as u32;
     if (u & 0x0080_0000) != 0 {
         q.push("BLOCKED".into());
@@ -456,6 +457,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg_attr(miri, ignore = "calls rusqlite C FFI; verified natively")]
     fn test_parse_history_corrupted_negative_ids_no_overflow() {
         let dir = tempfile::tempdir().expect("tempdir");
         let db_path = dir.path().join("History");

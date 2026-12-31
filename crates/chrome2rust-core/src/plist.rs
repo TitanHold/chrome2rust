@@ -101,7 +101,8 @@ impl PlistValue {
 /// or returns `val` directly if it is not a UID reference.
 pub fn resolve_keyed_ref<'a>(val: &'a PlistValue, objects: &'a [PlistValue]) -> &'a PlistValue {
     if let Some(uid) = val.as_uid()
-        && let Some(target) = objects.get(uid as usize)
+        && let Ok(idx) = usize::try_from(uid)
+        && let Some(target) = objects.get(idx)
     {
         return target;
     }
@@ -142,9 +143,12 @@ fn parse_bplist00(bytes: &[u8]) -> Result<PlistValue, ChromeError> {
     let trailer = &bytes[bytes.len() - 32..];
     let offset_int_size = trailer[6] as usize;
     let object_ref_size = trailer[7] as usize;
-    let num_objects = u64::from_be_bytes(trailer[8..16].try_into().unwrap()) as usize;
-    let top_object = u64::from_be_bytes(trailer[16..24].try_into().unwrap()) as usize;
-    let offset_table_offset = u64::from_be_bytes(trailer[24..32].try_into().unwrap()) as usize;
+    let num_objects = usize::try_from(u64::from_be_bytes(trailer[8..16].try_into().unwrap()))
+        .map_err(|_| ChromeError::InvalidFormat("bplist00 object count overflow".into()))?;
+    let top_object = usize::try_from(u64::from_be_bytes(trailer[16..24].try_into().unwrap()))
+        .map_err(|_| ChromeError::InvalidFormat("bplist00 top_object overflow".into()))?;
+    let offset_table_offset = usize::try_from(u64::from_be_bytes(trailer[24..32].try_into().unwrap()))
+        .map_err(|_| ChromeError::InvalidFormat("bplist00 offset_table_offset overflow".into()))?;
 
     if !matches!(offset_int_size, 1 | 2 | 4 | 8) || !matches!(object_ref_size, 1 | 2 | 4 | 8) {
         return Err(ChromeError::InvalidFormat("invalid bplist00 trailer int sizes".into()));
@@ -168,7 +172,8 @@ fn parse_bplist00(bytes: &[u8]) -> Result<PlistValue, ChromeError> {
     let mut offsets = Vec::with_capacity(num_objects);
     for i in 0..num_objects {
         let start = offset_table_offset + i * offset_int_size;
-        let off = read_be_uint(&bytes[start..start + offset_int_size])? as usize;
+        let off = usize::try_from(read_be_uint(&bytes[start..start + offset_int_size])?)
+            .map_err(|_| ChromeError::InvalidFormat("bplist00 object offset overflow".into()))?;
         if off < 8 || off >= offset_table_offset {
             return Err(ChromeError::InvalidFormat(
                 "bplist00 object offset out of bounds".into(),
@@ -228,7 +233,8 @@ impl<'a> BplistCtx<'a> {
         if end > self.offset_table_offset {
             return Err(ChromeError::InvalidFormat("truncated bplist00 extended integer".into()));
         }
-        let val = read_be_uint(&self.bytes[start..end])? as usize;
+        let val = usize::try_from(read_be_uint(&self.bytes[start..end])?)
+            .map_err(|_| ChromeError::InvalidFormat("bplist00 extended length overflow".into()))?;
         Ok((val, end))
     }
 
@@ -399,7 +405,8 @@ impl<'a> BplistCtx<'a> {
                 let mut arr = Vec::with_capacity(count.min(4096));
                 for i in 0..count {
                     let r_start = start + i * self.object_ref_size;
-                    let r_idx = read_be_uint(&self.bytes[r_start..r_start + self.object_ref_size])? as usize;
+                    let r_idx = usize::try_from(read_be_uint(&self.bytes[r_start..r_start + self.object_ref_size])?)
+                        .map_err(|_| ChromeError::InvalidFormat("bplist00 array ref overflow".into()))?;
                     arr.push(self.decode_object(r_idx, depth + 1, visited, remaining_budget, remaining_bytes)?);
                 }
                 Ok(PlistValue::Array(arr))
@@ -420,8 +427,10 @@ impl<'a> BplistCtx<'a> {
                 for i in 0..count {
                     let k_start = start + i * self.object_ref_size;
                     let v_start = start + (count + i) * self.object_ref_size;
-                    let k_idx = read_be_uint(&self.bytes[k_start..k_start + self.object_ref_size])? as usize;
-                    let v_idx = read_be_uint(&self.bytes[v_start..v_start + self.object_ref_size])? as usize;
+                    let k_idx = usize::try_from(read_be_uint(&self.bytes[k_start..k_start + self.object_ref_size])?)
+                        .map_err(|_| ChromeError::InvalidFormat("bplist00 dict key ref overflow".into()))?;
+                    let v_idx = usize::try_from(read_be_uint(&self.bytes[v_start..v_start + self.object_ref_size])?)
+                        .map_err(|_| ChromeError::InvalidFormat("bplist00 dict val ref overflow".into()))?;
                     let key_val = self.decode_object(k_idx, depth + 1, visited, remaining_budget, remaining_bytes)?;
                     let key = match key_val {
                         PlistValue::String(s) => s,
@@ -448,6 +457,7 @@ impl<'a> BplistCtx<'a> {
 }
 
 /// Encodes a `PlistValue` into a valid `bplist00` byte stream (useful for synthetic fixtures and tests).
+#[allow(clippy::cast_possible_truncation)]
 pub fn encode_bplist00(root: &PlistValue) -> Vec<u8> {
     let mut objects: Vec<Vec<u8>> = Vec::new();
     let top = encode_bplist_node(root, &mut objects);
@@ -474,6 +484,7 @@ pub fn encode_bplist00(root: &PlistValue) -> Vec<u8> {
     out
 }
 
+#[allow(clippy::cast_possible_truncation)]
 fn push_bplist_header(buf: &mut Vec<u8>, kind_hi: u8, len: usize) {
     if len < 15 {
         buf.push(kind_hi | (len as u8));
@@ -492,6 +503,7 @@ fn push_bplist_header(buf: &mut Vec<u8>, kind_hi: u8, len: usize) {
     }
 }
 
+#[allow(clippy::cast_possible_truncation)]
 fn encode_bplist_node(val: &PlistValue, objects: &mut Vec<Vec<u8>>) -> usize {
     let idx = objects.len();
     objects.push(Vec::new());
@@ -909,6 +921,7 @@ fn b64_val(b: u8) -> Result<u8, ChromeError> {
 }
 
 #[cfg(test)]
+#[allow(clippy::cast_possible_truncation)]
 mod tests {
     use super::*;
 
@@ -1019,6 +1032,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "large DAG stress/wall-clock budget test; verified natively")]
     fn test_bplist00_diamond_dag_budget_rejects_promptly() {
         for depth in [24usize, 60usize] {
             let dag = build_diamond_dag_bplist(depth);
@@ -1037,6 +1051,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "64 MiB DAG stress/wall-clock budget test; verified natively")]
     fn test_bplist00_shared_blob_dag_byte_budget_rejects_promptly() {
         // Object 0: Array referencing object 1 200 times (only 201 nodes << MAX_PLIST_DECODED_NODES)
         // Object 1: 512 KiB Data blob -> 200 * 512 KiB = 100 MiB > 64 MiB MAX_PLIST_DECODED_BYTES
@@ -1087,6 +1102,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "250k-node XML stress test; verified natively")]
     fn test_xml_plist_enforces_node_budget() {
         let mut xml = String::from("<plist><array>");
         for _ in 0..250_005 {

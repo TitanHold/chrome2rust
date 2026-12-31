@@ -370,10 +370,15 @@ fn parse_svg_dims(b: &[u8]) -> (Option<u32>, Option<u32>) {
             .filter_map(|s| s.parse::<f64>().ok())
             .collect();
         if nums.len() == 4 {
-            return (
-                w.or_else(|| Some(nums[2].round().max(0.0) as u32)),
-                h.or_else(|| Some(nums[3].round().max(0.0) as u32)),
-            );
+            #[allow(clippy::cast_possible_truncation)]
+            let vw = nums[2]
+                .is_finite()
+                .then(|| nums[2].round().clamp(0.0, u32::MAX as f64) as u32);
+            #[allow(clippy::cast_possible_truncation)]
+            let vh = nums[3]
+                .is_finite()
+                .then(|| nums[3].round().clamp(0.0, u32::MAX as f64) as u32);
+            return (w.or(vw), h.or(vh));
         }
     }
     (w, h)
@@ -404,7 +409,14 @@ fn extract_xml_attr_num(tag: &str, attr: &str) -> Option<u32> {
     if num_part.is_empty() {
         return None;
     }
-    num_part.parse::<f64>().ok().map(|f| f.round().max(0.0) as u32)
+    num_part.parse::<f64>().ok().and_then(|f| {
+        if f.is_finite() {
+            #[allow(clippy::cast_possible_truncation)]
+            Some(f.round().clamp(0.0, u32::MAX as f64) as u32)
+        } else {
+            None
+        }
+    })
 }
 
 // =========================================================================
@@ -602,7 +614,13 @@ fn read_ifd(
                 0x0006 => gps_alt_val = read_rational(0),
                 0x0007 if val_count >= 3 => {
                     if let (Some(h), Some(m), Some(s)) = (read_rational(0), read_rational(1), read_rational(2)) {
-                        gps_time = Some(format!("{:02}:{:02}:{:02}", h as u32, m as u32, s as u32));
+                        #[allow(clippy::cast_possible_truncation)]
+                        let (hh, mm, ss) = (
+                            h.clamp(0.0, 99.0) as u32,
+                            m.clamp(0.0, 99.0) as u32,
+                            s.clamp(0.0, 99.0) as u32,
+                        );
+                        gps_time = Some(format!("{hh:02}:{mm:02}:{ss:02}"));
                     }
                 }
                 0x001D => gps_date = read_ascii(),
@@ -645,6 +663,7 @@ fn read_ifd(
 }
 
 #[cfg(test)]
+#[allow(clippy::cast_possible_truncation)]
 mod tests {
     use super::*;
 

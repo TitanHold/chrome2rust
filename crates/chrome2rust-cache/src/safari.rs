@@ -113,8 +113,9 @@ fn extract_safari_response_meta(plist: &PlistValue) -> SafariResponseMeta {
                     .or_else(|| dict.get("Status"))
                     .and_then(PlistValue::as_i64)
                 && (100..=599).contains(&sc)
+                && let Ok(sc_u16) = u16::try_from(sc)
             {
-                meta.status_code = Some(sc as u16);
+                meta.status_code = Some(sc_u16);
             }
             if meta.content_type.is_none()
                 && let Some(mime_ref) = dict.get("MIMEType")
@@ -153,8 +154,9 @@ fn extract_safari_response_meta(plist: &PlistValue) -> SafariResponseMeta {
             .or_else(|| dict.get("Status"))
             .and_then(PlistValue::as_i64)
             && (100..=599).contains(&sc)
+            && let Ok(sc_u16) = u16::try_from(sc)
         {
-            meta.status_code = Some(sc as u16);
+            meta.status_code = Some(sc_u16);
         }
         if let Some(mime) = dict.get("MIMEType").and_then(PlistValue::as_str) {
             meta.content_type = Some(mime.to_string());
@@ -169,8 +171,9 @@ fn extract_safari_response_meta(plist: &PlistValue) -> SafariResponseMeta {
             if let Some(sc) = item.as_i64()
                 && (100..=599).contains(&sc)
                 && meta.status_code.is_none()
+                && let Ok(sc_u16) = u16::try_from(sc)
             {
-                meta.status_code = Some(sc as u16);
+                meta.status_code = Some(sc_u16);
             } else if item.as_dict().is_some() {
                 collect_plist_headers(item, None, &mut meta);
             }
@@ -521,6 +524,7 @@ mod tests {
     use tempfile::TempDir;
 
     #[test]
+    #[cfg_attr(miri, ignore = "calls rusqlite C FFI; verified natively")]
     fn test_safari_cache_db_nskeyed_and_fscacheddata() {
         let dir = TempDir::new().unwrap();
         let fs_dir = dir.path().join("fsCachedData");
@@ -582,6 +586,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "calls rusqlite C FFI; verified natively")]
     fn test_safari_cache_db_text_inline_fallback_when_not_on_fs() {
         let dir = TempDir::new().unwrap();
         let db_path = dir.path().join("Cache.db");

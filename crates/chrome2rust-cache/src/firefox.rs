@@ -345,6 +345,7 @@ pub fn scan_firefox_cache(
 }
 
 /// Encodes a synthetic Firefox `cache2/entries/<hash>` file (primarily for tests & fixtures).
+#[allow(clippy::cast_possible_truncation)]
 pub fn build_synthetic_firefox_cache2_entry(
     key: &str,
     response_head: &str,

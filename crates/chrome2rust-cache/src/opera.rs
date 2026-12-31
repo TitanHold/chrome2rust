@@ -54,7 +54,7 @@ fn read_bounded_regular_file(path: &Path, root: Option<&Path>, max_bytes: u64) -
         }
     }
     let file = std::fs::File::open(path)?;
-    let mut buf = Vec::with_capacity(meta.len().min(max_bytes) as usize);
+    let mut buf = Vec::with_capacity(usize::try_from(meta.len().min(max_bytes)).unwrap_or(0));
     file.take(max_bytes.saturating_add(1)).read_to_end(&mut buf)?;
     if (buf.len() as u64) > max_bytes {
         return Err(std::io::Error::new(
@@ -437,6 +437,7 @@ pub fn scan_opera_cache(target: Option<&Path>, compute_hashes: bool) -> (Vec<Ope
 }
 
 /// Builds a synthetic Opera Presto `dcache4.url` binary TLV index for tests.
+#[allow(clippy::cast_possible_truncation)]
 pub fn build_synthetic_presto_dcache4(records: &[(&str, u32, u32, &str, &str)]) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(&0x0001_0000u32.to_be_bytes()); // version
@@ -539,6 +540,7 @@ impl TableProvider for OperaCacheTableProvider {
 }
 
 #[cfg(test)]
+#[allow(clippy::cast_possible_truncation)]
 mod tests {
     use super::*;
     use tempfile::TempDir;

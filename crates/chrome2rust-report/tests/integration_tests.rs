@@ -1,3 +1,6 @@
+#![forbid(unsafe_code)]
+#![allow(clippy::cast_possible_truncation)]
+
 use aes::cipher::{BlockModeEncrypt, KeyIvInit, block_padding::Pkcs7};
 use chrome2rust_cache::export::{
     CacheColumn, ExportFormat, ExtractFilenameMode, ExtractOptions, extract_cache_entries, render_cache_export,

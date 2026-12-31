@@ -43,7 +43,9 @@ pub fn cf_absolute_time_to_datetime(val: f64) -> Option<DateTime<Utc>> {
     if !(31_536_000.0..=7_258_118_400.0).contains(&unix) {
         return None;
     }
+    #[allow(clippy::cast_possible_truncation)]
     let whole = unix.trunc() as i64;
+    #[allow(clippy::cast_possible_truncation)]
     let nanos = ((unix.fract().abs()) * 1_000_000_000.0).round() as u32;
     DateTime::from_timestamp(whole, nanos.min(999_999_999))
 }
@@ -94,9 +96,15 @@ pub fn unix_f64_to_datetime(secs: f64) -> Option<DateTime<Utc>> {
     }
     if secs > 1e15 {
         // Actually Chrome microseconds
-        return chrome_us_to_datetime(secs as i64);
+        #[allow(clippy::cast_possible_truncation)]
+        return chrome_us_to_datetime(secs.min(i64::MAX as f64) as i64);
     }
+    if secs > (i64::MAX as f64) {
+        return None;
+    }
+    #[allow(clippy::cast_possible_truncation)]
     let whole = secs.trunc() as i64;
+    #[allow(clippy::cast_possible_truncation)]
     let nanos = ((secs.fract()) * 1_000_000_000.0).round() as u32;
     DateTime::from_timestamp(whole, nanos.min(999_999_999))
 }

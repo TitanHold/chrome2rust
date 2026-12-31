@@ -345,6 +345,7 @@ pub fn read_simple_stream_file_payload(path: &Path) -> Result<Vec<u8>, ChromeErr
 }
 
 #[cfg(test)]
+#[allow(clippy::cast_possible_truncation)]
 mod tests {
     use super::*;
     use std::io::Write;
